@@ -1,5 +1,5 @@
 /* Part 2: the application tracker. Everything here stays in this browser. */
-import { $, DAY, ago, button, companyKey, copy, database, daysAgo, download, el, emptyBox, fromDay, icon, isoDay, logo, plainText, plural, settings, shortDate, startOfToday, tidy, toast, webLink } from "./core.js";
+import { $, DAY, ago, button, companyKey, copy, database, daysAgo, download, el, emptyBox, fromDay, icon, isoDay, logo, plainText, plural, settings, shortDate, sourceName, startOfToday, tidy, toast, webLink } from "./core.js";
 
 export const STAGES = ["To apply", "Applied", "Interviewing", "Offer", "Rejected"];
 const DONE = new Set(["Offer", "Rejected"]);
@@ -41,7 +41,7 @@ export function moveItem(item, status) {
 export function addFromJob(job, status) {
   const existing = items.get("job-" + job.id);
   if (existing) return moveItem(existing, status);
-  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, url: job.apply, salary: job.salary || "",
+  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, url: job.apply, salary: job.salary || "",
     recruiter: "", applied: "", next: "", nextDate: "", notes: "", jd: job.jd, createdAt: Date.now(), updatedAt: Date.now() };
   const item = { ...blank, ...stageChanges(blank, status) };
   store(item); onChange(); drawTracker();
@@ -83,7 +83,7 @@ export async function importData(text) {
   else if (Array.isArray(data.jobs)) {
     incoming = data.jobs.map((job) => {
       const routine = !job.next || job.next === "Review & apply"; // the Hub fills these in by itself
-      return { id: "hub-" + job.id, company: job.company || "Not named", role: job.role || "", status: stageFrom(job.status), location: job.location || "", url: job.url || "",
+      return { id: "hub-" + job.id, company: job.company || "Not named", role: job.role || "", status: stageFrom(job.status), location: job.location || "", source: job.source || "", url: job.url || "",
         salary: job.salary || "", recruiter: [job.recruiter, job.referrer].filter(Boolean).join(", "), applied: day(job.applied), next: routine ? "" : job.next, nextDate: routine ? "" : day(job.nextDate),
         notes: job.notes || "", jdText: job.jd || "", createdAt: job.createdAt || Date.now(), updatedAt: job.updatedAt || Date.now() };
     });
@@ -101,14 +101,14 @@ export function exportBackup() {
 }
 export function exportCsv() {
   const cell = (value) => { let text = String(value ?? ""); if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; return `"${text.replace(/"/g, '""')}"`; };
-  const rows = [["Company", "Role", "Stage", "Applied", "Next step", "Next date", "Location", "Salary", "Contact", "Link", "Notes"],
-    ...allItems().map((i) => [i.company, i.role, i.status, i.applied, i.next, i.nextDate, i.location, i.salary, i.recruiter, i.url, i.notes])];
+  const rows = [["Company", "Role", "Stage", "Applied", "Next step", "Next date", "Location", "Salary", "Contact", "Source", "Link", "Notes"],
+    ...allItems().map((i) => [i.company, i.role, i.status, i.applied, i.next, i.nextDate, i.location, i.salary, i.recruiter, i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.url, i.notes])];
   download(`job-tracker-${isoDay()}.csv`, "\ufeff" + rows.map((row) => row.map(cell).join(",")).join("\r\n"), "text/csv");
 }
 export function exportHub() {
   const jobs = allItems().filter((item) => item.status === "To apply" && !item.id.startsWith("hub-"));
   if (!jobs.length) return toast("There are no new To apply jobs to send.");
-  download(`found_jobs_${isoDay()}.json`, JSON.stringify(jobs.map((i) => ({ company: i.company, role: i.role, location: i.location, url: i.url, source: "Job finder", dateFound: isoDay(new Date(i.createdAt)), jd: advertText(i) })), null, 1));
+  download(`found_jobs_${isoDay()}.json`, JSON.stringify(jobs.map((i) => ({ company: i.company, role: i.role, location: i.location, url: i.url, source: i.source ? sourceName(i.source) : "Job finder", dateFound: isoDay(new Date(i.createdAt)), jd: advertText(i) })), null, 1));
 }
 const advertText = (item) => item.jdText || plainText(item.jd);
 
@@ -194,7 +194,7 @@ export function openItem(id) {
     const note = el("span", { class: "soft", role: "status" }, isNew ? "" : `Changed ${ago(item.updatedAt)}`);
     const fresh = isNew && !items.has(item.id);
     dialog.replaceChildren(
-      el("header", {}, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", "))),
+      el("header", {}, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), item.source && el("p", { class: "soft from" }, icon("globe"), item.id.startsWith("hub-") ? item.source : sourceName(item.source))),
         el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, icon("x"))),
       el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage), onclick: () => { item = fresh ? { ...item, ...stageChanges(item, stage) } : moveItem(item, stage); draw(); } }, stage))),
       !fresh && el("div", { class: "row-btns" }, link && el("a", { class: "btn" + (item.status === "To apply" ? " primary" : ""), href: link, target: "_blank", rel: "noopener noreferrer" }, icon("external-link"), item.status === "To apply" ? "Apply now" : "Open advert"),

@@ -4,6 +4,13 @@ export const DAY = 864e5;
 export const $ = (id) => document.getElementById(id);
 export const FIT = { strong: "Strong fit", good: "Good fit", stretch: "Stretch" };
 
+// ---- 1.0 Where a job came from ---------------------------------------------
+const HOSTED = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters" };
+const BOARDS = { arbeitnow: "Arbeitnow", reed: "Reed", adzuna: "Adzuna" };
+export const isBoard = (source) => source in BOARDS;
+export const sourceName = (source) => BOARDS[source] || (HOSTED[source] ? `Company site (${HOSTED[source]})` : "Company site");
+export const sourceShort = (source) => (isBoard(source) ? `Job board: ${BOARDS[source]}` : "Company site");
+
 // ---- 1a. Building elements ------------------------------------------------
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);

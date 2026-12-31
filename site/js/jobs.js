@@ -1,11 +1,9 @@
 /* Part 3: the Jobs page. Reads the collected adverts and hands chosen ones to the tracker. */
-import { $, DAY, FIT, ago, button, copy, el, emptyBox, icon, logo, plainText, plural, settings, startOfToday, toast } from "./core.js";
+import { $, DAY, FIT, ago, button, copy, el, emptyBox, icon, isBoard, logo, plainText, plural, settings, sourceName, sourceShort, startOfToday, toast } from "./core.js";
 import { addFromJob, advert, makeMatcher, openItem, removeItem } from "./tracker.js";
 
 const COUNTRIES = { GB: "UK", IE: "Ireland", DE: "Germany", NL: "Netherlands", JP: "Japan" };
-export const SYSTEMS = { oracle: "Company site", workday: "Company site", greenhouse: "Company site (Greenhouse)", lever: "Company site (Lever)", ashby: "Company site (Ashby)",
-  smartrecruiters: "Company site (SmartRecruiters)", arbeitnow: "Arbeitnow", reed: "Reed", adzuna: "Adzuna" };
-const SELECTS = ["age", "fit", "visa", "sort"], PAGE = 60;
+const SELECTS = ["age", "fit", "visa", "from", "sort"], PAGE = 60;
 const remembered = settings.read("filters", {});
 const state = { jobs: [], country: remembered.country || "all", open: null, asking: null, shown: PAGE, lastVisit: settings.read("lastVisit", null), skipped: settings.read("skipped", {}) };
 
@@ -22,6 +20,7 @@ function matches(job, country = state.country) {
   if ((fit === "strong" && job.fit !== "strong") || (fit === "good" && job.fit === "stretch")) return false;
   if ((visa === "yes" && job.visa !== "yes") || (visa === "notno" && job.visa === "no")) return false;
   if ($("english").checked && job.language) return false;
+  if ($("from").value !== "all" && isBoard(job.source) !== ($("from").value === "board")) return false;
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   job.haystack ??= `${job.title} ${job.company} ${job.location} ${job.jd.replace(/<[^>]+>/g, " ")}`.toLowerCase();
@@ -58,12 +57,12 @@ export function drawJobs() {
   settings.write("filters", { country: state.country, english: $("english").checked, ...Object.fromEntries(SELECTS.map((id) => [id, $(id).value])) });
 }
 const tags = (job) => el("span", { class: "tags" }, el("span", { class: "tag " + job.fit }, FIT[job.fit]), job.visa === "yes" && el("span", { class: "tag yes" }, "Sponsorship"),
-  job.visa === "no" && el("span", { class: "tag no" }, "No sponsorship"), job.language && el("span", { class: "tag no" }, `Needs ${job.language}`), job.link.similar && el("span", { class: "tag" }, "Similar in tracker"));
+  job.visa === "no" && el("span", { class: "tag no" }, "No sponsorship"), job.language && el("span", { class: "tag no" }, `Needs ${job.language}`), job.link.similar && el("span", { class: "tag" }, "Similar in tracker"), el("span", { class: "from" }, icon("globe"), sourceShort(job.source)));
 function nothing() {
   if (!state.jobs.length) return emptyBox("No jobs collected yet", "The first automatic check fills this page. Choose Check now to start one, then refresh in a few minutes.");
   if ($("skipped").checked) return emptyBox("Nothing skipped here", "Jobs you skip wait here in case you change your mind.");
   return emptyBox("You’re all caught up", "No more jobs match these filters. Widen them, or come back after the next check.", button("Show everything", null, () => {
-    $("search").value = ""; $("age").value = "30"; $("fit").value = "all"; $("visa").value = "all"; $("english").checked = false; state.country = "all"; restart(); }));
+    $("search").value = ""; $("age").value = "30"; $("fit").value = "all"; $("visa").value = "all"; $("from").value = "all"; $("english").checked = false; state.country = "all"; restart(); }));
 }
 function restart() { state.shown = PAGE; drawJobs(); $("list").scrollTop = 0; }
 
@@ -99,7 +98,8 @@ function drawDetail() {
     el("button", { type: "button", class: "btn back", onclick: closeJob }, icon("chevron-left"), "All jobs"),
     el("header", { class: "job-head" }, logo(job.company, "large"), el("div", {}, el("h2", {}, job.title), el("p", {}, job.company)), score),
     el("ul", { class: "facts" }, el("li", {}, icon("map-pin"), job.location), el("li", {}, icon("clock"), job.posted ? `Posted ${ago(when(job))}` : `Found ${ago(when(job))}`),
-      job.workplace && el("li", {}, icon("briefcase-business"), job.workplace), job.salary && el("li", {}, icon("banknote"), job.salary)),
+      job.workplace && el("li", {}, icon("briefcase-business"), job.workplace), job.salary && el("li", {}, icon("banknote"), job.salary),
+      el("li", {}, icon("globe"), el("a", { href: job.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(job.source)))),
     el("div", { class: "actions" }, el("a", { class: "btn primary big", id: "apply", href: job.apply, target: "_blank", rel: "noopener noreferrer", onclick: () => apply(job) }, "Apply now", icon("external-link")),
       button("Save", "bookmark", () => track(job, "To apply")), skipped ? button("Put back", "check", () => skip(job, false)) : button("Skip", "eye-off", () => skip(job)),
       button("Copy advert", "copy", () => copy(`${job.title}\n${job.company}\n${job.location}\n${job.url}\n\n${plainText(job.jd)}`))),
@@ -110,7 +110,7 @@ function drawDetail() {
       el("p", {}, { yes: "The advert mentions sponsorship.", no: "The advert says there is no sponsorship.", unknown: "The advert doesn’t mention sponsorship, so ask on the first call." }[job.visa], ` Start from your ${job.cv} CV.`)),
     job.partial && el("p", { class: "ask" }, "This source only shares a short extract. Open the original for the full advert."),
     advert(job.jd),
-    el("p", { class: "soft foot" }, job.ref.length < 60 && `Reference ${job.ref}. `, el("a", { href: job.url, target: "_blank", rel: "noopener noreferrer" }, SYSTEMS[job.source] || job.source))].filter(Boolean));
+    job.ref.length < 60 && el("p", { class: "soft foot" }, `Reference ${job.ref}`)].filter(Boolean));
 }
 
 // ---- 3d. Start --------------------------------------------------------------------

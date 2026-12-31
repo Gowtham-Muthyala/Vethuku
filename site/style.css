@@ -65,11 +65,11 @@ main { min-width: 0; min-height: 0; padding: 1.25rem 1.25rem 1.25rem .25rem; }
 .tools { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .find { position: relative; flex: 0 1 17rem; min-width: 11rem; } .find .i { position: absolute; left: .8rem; top: .72rem; color: var(--soft); pointer-events: none; } .find input { width: 100%; padding-left: 2.4rem; }
 .find input, .filters select, .fields input, .fields textarea, #goal-input { height: 2.6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding-right: .7rem; }
-.filters { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; width: 100%; } .filters select { padding-left: .7rem; font-weight: 500; }
+.filters { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; width: 100%; } .filters select { padding-left: .6rem; padding-right: .4rem; font-weight: 500; }
 .chips { display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; padding: 3px; margin: -3px; }
 .chips button { min-height: 2.4rem; padding: 0 .85rem; border-radius: 99px; font-weight: 500; white-space: nowrap; } .chips b { margin-left: .4rem; font-weight: 500; color: var(--soft); font-variant-numeric: tabular-nums; }
 .chips button:hover { background: var(--panel); } .chips button[aria-pressed=true] { background: var(--ink); color: var(--panel); } .chips button[aria-pressed=true] b { color: inherit; opacity: .75; }
-.switch { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.6rem; padding: 0 .4rem; cursor: pointer; font-weight: 500; } .switch input { position: absolute; opacity: 0; }
+.switch { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.6rem; padding: 0 .25rem; cursor: pointer; font-weight: 500; } .switch input { position: absolute; opacity: 0; }
 .switch span { width: 2.3rem; height: 1.35rem; border-radius: 99px; background: color-mix(in srgb, var(--soft) 55%, transparent); position: relative; transition: background .15s; } .switch span::after { content: ""; position: absolute; left: .17rem; top: .17rem; width: 1rem; height: 1rem; border-radius: 50%; background: #fff; transition: translate .15s; }
 .switch input:checked + span { background: var(--blue); } .switch input:checked + span::after { translate: .95rem; } .switch input:focus-visible + span { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 2px; }
 .segment { display: inline-flex; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--soft) 16%, transparent); } .segment button { display: flex; align-items: center; gap: .4rem; min-height: 2.2rem; padding: 0 .8rem; border-radius: 8px; font-weight: 500; } .segment button[aria-pressed=true] { background: var(--panel); box-shadow: 0 1px 3px rgb(18 26 46 / .15); }
@@ -146,3 +146,6 @@ dialog { border: 0; color: var(--ink); background: var(--panel); padding: 1.5rem
 .signin label:not(.switch) { display: grid; gap: .3rem; font-weight: 500; } .signin label input:not([type=checkbox]) { width: 100%; height: 3rem; padding: 0 .85rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-weight: 400; }
 .reveal { position: relative; display: block; } .reveal input { padding-right: 4.5rem !important; } .reveal button { position: absolute; right: .3rem; top: .3rem; height: 2.4rem; padding: 0 .75rem; border-radius: 8px; color: var(--link); font-weight: 500; } .reveal button:hover { background: var(--hover); }
 .signin .switch { justify-self: start; padding: 0; } #signin-note:empty { display: none; } .btn:disabled { opacity: .55; cursor: default; }
+
+/* ---- Where a job came from ---- */
+.from { display: inline-flex; align-items: center; gap: .35rem; color: var(--soft); font-size: .88rem; } .from .i { width: 1em; height: 1em; }
