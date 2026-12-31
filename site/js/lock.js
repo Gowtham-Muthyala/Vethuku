@@ -51,7 +51,13 @@ export async function signIn() {
       const data = await openData(bytes, key);
       if ($("signin-keep").checked) await database.keepKey({ key, until: Date.now() + KEEP }).catch(() => {});
       form.reset(); $("signin").hidden = true; resolve(data);
-    } catch { note.textContent = "That email and code don’t match. Check both and try again."; $("signin-code").select(); }
+    } catch (error) {
+      const length = $("signin-code").value.trim().length;
+      note.textContent = error.name === "OperationError"
+        ? `That email and code don’t match the ones used in the last run. You entered ${length} characters for the code. If you changed a secret on GitHub, run the workflow again first.`
+        : "Your browser couldn’t open the data. Update it, or try the latest Chrome, Edge, Firefox or Safari.";
+      $("signin-code").focus();
+    }
     send.disabled = false; send.textContent = "Sign in";
   }));
 }

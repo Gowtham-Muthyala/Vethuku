@@ -3,13 +3,49 @@ from __future__ import annotations
 
 import base64
 import json
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 USER_AGENT = "Mozilla/5.0 (compatible; job-finder/1.0; personal job search)"
+WAIT_AFTER_429 = 20  # seconds, when the service gives no Retry-After
 RETRY_CODES = {408, 425, 429, 500, 502, 503, 504}
+
+
+class _Pace:
+    """Spaces out requests to services that share one rate limit across many employers."""
+
+    def __init__(self, seconds, patience=3):
+        self.seconds, self.patience = seconds, patience
+        self.lock, self.next_time, self.held_at, self.refusals = threading.Lock(), 0.0, 0.0, 0
+
+    def wait(self):
+        """Take the next free slot. Requests already queued also respect a later request to slow down."""
+        while True:
+            with self.lock:
+                now = time.monotonic()
+                if now >= self.next_time or self.given_up:
+                    self.next_time = max(self.next_time, now + self.seconds)
+                    return now
+                pause = self.next_time - now
+            time.sleep(pause)
+
+    def refused(self, started, seconds):
+        """Hold every request to this service. Refusals of one burst count once."""
+        with self.lock:
+            if started >= self.held_at:
+                self.refusals += 1
+                self.held_at = time.monotonic()
+            self.next_time = max(self.next_time, time.monotonic() + seconds)
+
+    @property
+    def given_up(self):
+        return self.refusals >= self.patience
+
+
+PACES = {"myworkdayjobs.com": _Pace(1.0, patience=6)}
 
 
 class FetchError(RuntimeError):
@@ -38,16 +74,28 @@ def fetch_json(url, *, body=None, params=None, basic_auth=None, timeout=40, atte
         headers["Authorization"] = "Basic " + base64.b64encode(basic_auth.encode()).decode()
 
     host = urllib.parse.urlsplit(url).netloc  # never log the query: it can hold API keys
+    pace = next((pace for name, pace in PACES.items() if host.endswith(name)), None)
     reason = "unknown error"
     for attempt in range(attempts):
+        if pace:
+            if pace.given_up:
+                raise FetchError(f"{host}: asked us to slow down, so it was left for the next check")
+            started = pace.wait()
         try:
             request = urllib.request.Request(url, data=data, headers=headers)
             with urllib.request.urlopen(request, timeout=timeout) as response:
-                return json.loads(response.read().decode("utf-8", "replace"))
+                reply = json.loads(response.read().decode("utf-8", "replace"))
+            if pace:
+                pace.refusals = 0
+            return reply
         except urllib.error.HTTPError as error:
             reason = f"HTTP {error.code}"
             if error.code not in RETRY_CODES:
                 break
+            if pace and error.code == 429:
+                asked = (error.headers.get("Retry-After") or "") if error.headers else ""
+                pace.refused(started, min(90, int(asked)) if asked.isdigit() else WAIT_AFTER_429 * (attempt + 1))
+                continue
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
             reason = str(getattr(error, "reason", error)) or type(error).__name__
         except json.JSONDecodeError:

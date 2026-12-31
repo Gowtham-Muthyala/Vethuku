@@ -1,11 +1,12 @@
 """Runs without internet: every reader is fed replies shaped like the real ones."""
 import tempfile
 import unittest
+import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from collector import pipeline, sources
+from collector import net, pipeline, sources
 from collector.clean import clean_html, to_text
 from collector.lock import LockError, credentials, seal, unseal
 from collector.logos import collect_logos, image_type
@@ -163,6 +164,17 @@ class Lock(unittest.TestCase):
                 credentials({"SITE_EMAIL": email, "SITE_CODE": code})
             self.assertFalse(code and code in str(caught.exception))
         self.assertEqual(credentials({"SITE_EMAIL": EMAIL, "SITE_CODE": CODE + "\n"}), (EMAIL, CODE))
+
+
+class Pacing(unittest.TestCase):
+    def test_a_rate_limited_service_is_slowed_then_left_alone(self):
+        refusal = urllib.error.HTTPError("https://a.wd1.myworkdayjobs.com", 429, "slow down", {}, None)
+        with mock.patch.dict(net.PACES, {"myworkdayjobs.com": net._Pace(0, patience=2)}), mock.patch.object(net, "WAIT_AFTER_429", 0), \
+                mock.patch.object(net.urllib.request, "urlopen", side_effect=refusal) as calls:
+            for employer in "abc":
+                with self.assertRaises(FetchError):
+                    net.fetch_json(f"https://{employer}.wd1.myworkdayjobs.com/jobs")
+            self.assertEqual(calls.call_count, 2)
 
 
 class Logos(unittest.TestCase):
