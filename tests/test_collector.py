@@ -1,0 +1,224 @@
+"""Runs without internet: every reader is fed replies shaped like the real ones."""
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
+
+from collector import pipeline, sources
+from collector.clean import clean_html, to_text
+from collector.lock import LockError, credentials, seal, unseal
+from collector.logos import collect_logos, image_type
+from collector.net import FetchError
+from collector.places import countries_in
+from collector.scoring import assess, local_language, title_matches, visa_status
+
+NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
+OPTIONS = sources.make_options({"max_age_days": 30, "workday_limit": 600}, NOW)
+JD = "<p>Build pricing engines in Python with FastAPI, pandas and SQL. Python services on AWS. We offer visa sponsorship.</p>"
+
+
+def day(n):
+    return (NOW - timedelta(days=n)).isoformat()
+
+
+class Places(unittest.TestCase):
+    def test_wanted(self):
+        for text, code in [("LONDON, LONDON, United Kingdom", "GB"), ("GBR-Edinburgh", "GB"), ("Glasgow Campus", "GB"), ("Belfast, Northern Ireland", "GB"),
+                           ("Dublin, Ireland", "IE"), ("Berlin; Freiburg", "DE"), ("München", "DE"), ("Amsterdam", "NL"), ("Tokyo, Japan", "JP"), ("GB", "GB")]:
+            self.assertEqual(countries_in(text), [code], text)
+
+    def test_unwanted(self):
+        for text in ["Cambridge, MA", "Dublin, OH", "London, Ontario, Canada", "Birmingham, AL", "Kyiv, Ukraine", "Remote - US", "3 Locations", "Manchester, New Hampshire, United States"]:
+            self.assertEqual(countries_in(text), [], text)
+
+    def test_many(self):
+        self.assertEqual(countries_in("New York, NY; London", "Berlin or Amsterdam"), ["GB", "DE", "NL"])
+
+
+class Scoring(unittest.TestCase):
+    def test_titles(self):
+        for title in ["Senior Python Engineer", "Data Engineer", "Quantitative Developer", "Lead Software Engineer - Java / Python", "Process Improvement Actuary",
+                      "Backend Engineer", "Software Engineer III", "Middle Office Developer"]:
+            self.assertTrue(title_matches(title), title)
+        for title in ["Java Developer", "Junior Python Developer", "Software Engineering Intern", "Engineering Manager", "Senior iOS Engineer", "DevOps Engineer",
+                      "Sales Engineer", "Site Reliability Engineer", "Marketing Lead", "Go Developer", "QA Automation Engineer", "Mechanical Engineer"]:
+            self.assertFalse(title_matches(title), title)
+
+    def test_visa(self):
+        for text in ["We offer visa sponsorship and relocation.", "Visa support provided", "We can sponsor Skilled Worker visas", "Happy to sponsor"]:
+            self.assertEqual(visa_status(text), "yes", text)
+        for text in ["We are unable to offer visa sponsorship.", "Sponsorship is not available for this role", "You must be able to work without visa sponsorship",
+                     "We do not sponsor work permits", "This role does not offer visa sponsorship", "Unfortunately no visa sponsorship"]:
+            self.assertEqual(visa_status(text), "no", text)
+        for text in ["You must have the right to work in the UK", "Our sponsor bank is Barclays", "We work with Visa and Mastercard"]:
+            self.assertEqual(visa_status(text), "unknown", text)
+
+    def test_language(self):
+        self.assertEqual(local_language("Fluent German and English required"), "German")
+        self.assertEqual(local_language("Japanese (N2) required"), "Japanese")
+        self.assertEqual(local_language("Wir suchen eine Person, die mit uns und für die Kunden arbeitet und das Team ist"), "German")
+        for text in ["German is a plus", "Fluent English. No German required", "Strong Python skills", "Fluent German is nice to have"]:
+            self.assertIsNone(local_language(text), text)
+
+    def test_ranking(self):
+        best = assess("Senior Python Engineer", to_text(clean_html(JD)))
+        weak = assess("Software Engineer", "Java Java Java Java. Some Python. Kubernetes and Terraform. We cannot offer visa sponsorship.")
+        self.assertEqual(best["fit"], "strong")
+        self.assertEqual((weak["fit"], weak["visa"]), ("stretch", "no"))
+        self.assertIsNone(assess("Software Engineer", "Only Java here"))
+
+
+class Cleaning(unittest.TestCase):
+    def test_unsafe_markup_is_removed(self):
+        out = clean_html('<p onclick="x()">Hi <script>alert(1)</script><a href="javascript:x">link</a><img src=x onerror=y> &lt;script&gt;bad()&lt;/script&gt;</p>')
+        self.assertNotRegex(out, r"onclick|<script|<a|<img|javascript:")
+        self.assertIn("&lt;script&gt;", out)
+
+    def test_escaped_and_plain(self):
+        self.assertEqual(clean_html("&lt;p&gt;Hello &amp;amp; bye&lt;/p&gt;"), "<p>Hello &amp; bye</p>")
+        self.assertEqual(clean_html("One\n\nTwo"), "<p>One</p><p>Two</p>")
+        self.assertEqual(clean_html("<div><ul><li>A<li>B</ul></div>"), "<ul><li>A</li><li>B</li></ul>")
+
+
+def fake(routes):
+    def reply(url, **options):
+        for part, value in routes:
+            if part in url:
+                return value(url, options) if callable(value) else value
+        raise FetchError(f"no route for {url}")
+    return reply
+
+
+class Readers(unittest.TestCase):
+    def read(self, company, routes):
+        with mock.patch.object(sources, "fetch_json", fake(routes)):
+            jobs = list(sources.READERS[company["system"]](company, OPTIONS))
+        built = [pipeline.build_job(raw, company, {}, NOW) for raw in jobs]
+        self.assertTrue(all(built))
+        return built
+
+    def test_greenhouse(self):
+        row = lambda i, title, place, age: {"id": i, "title": title, "location": {"name": place}, "first_published": day(age), "content": JD.replace("<", "&lt;"), "absolute_url": f"https://x.io/{i}"}
+        jobs = self.read({"name": "A", "system": "greenhouse", "id": "a"}, [("boards-api", {"jobs": [
+            row(1, "Python Engineer", "London", 2), row(2, "Python Engineer", "New York", 2), row(3, "Python Engineer", "London", 90), row(4, "Chef", "London", 1)]})])
+        self.assertEqual([j["ref"] for j in jobs], ["1"])
+        self.assertIn("<p>Build", jobs[0]["jd"])
+
+    def test_lever_and_ashby(self):
+        lever = self.read({"name": "L", "system": "lever", "id": "l"}, [("lever", [{"id": "z", "text": "Data Engineer", "categories": {"location": "Dublin", "allLocations": ["Dublin", "Berlin"]},
+            "createdAt": int((NOW - timedelta(days=1)).timestamp() * 1000), "description": JD, "lists": [{"text": "Skills", "content": "<li>Python</li>"}], "hostedUrl": "https://l.co/z", "applyUrl": "https://l.co/z/apply"}])])
+        self.assertEqual((lever[0]["countries"], lever[0]["apply"]), (["IE", "DE"], "https://l.co/z/apply"))
+        self.assertIn("<h4>Skills</h4><ul><li>Python</li></ul>", lever[0]["jd"])
+        ashby = self.read({"name": "S", "system": "ashby", "id": "s"}, [("ashby", {"jobs": [{"id": "q", "title": "Backend Engineer", "location": "Head office", "address": {"postalAddress": {"addressCountry": "Netherlands"}},
+            "secondaryLocations": [], "publishedAt": day(0), "isListed": True, "descriptionHtml": JD, "jobUrl": "https://a.co/q", "applyUrl": "https://a.co/q/application", "workplaceType": "Hybrid"}]})])
+        self.assertEqual(ashby[0]["countries"], ["NL"])
+
+    def test_workday(self):
+        rows = [{"title": "Python Developer", "externalPath": "/job/Glasgow-Campus/P_1", "locationsText": "Glasgow Campus", "postedOn": "Posted Yesterday"},
+                {"title": "Python Developer", "externalPath": "/job/Pune/P_2", "locationsText": "Pune", "postedOn": "Posted Today"},
+                {"title": "Python Developer", "externalPath": "/job/X/P_3", "locationsText": "2 Locations", "postedOn": "Posted Today"},
+                {"title": "Python Developer", "externalPath": "/job/London/P_4", "locationsText": "London", "postedOn": "Posted 30+ Days Ago"}]
+        info = lambda path, place, code: {"jobPostingInfo": {"title": "Python Developer", "location": place, "additionalLocations": ["Dublin, Ireland"] if path == "P_3" else [], "startDate": "2026-12-30", "jobReqId": path,
+            "jobDescription": JD, "externalUrl": f"https://b.wd3.myworkdayjobs.com/S{path}", "jobRequisitionLocation": {"country": {"alpha2Code": code}}}}
+        jobs = self.read({"name": "B", "system": "workday", "host": "b.wd3.myworkdayjobs.com", "site": "S"}, [
+            ("P_1", info("P_1", "Glasgow Campus", "GB")), ("P_3", info("P_3", "Pune", "IN")), ("/jobs", {"total": 4, "jobPostings": rows})])
+        self.assertEqual([(j["ref"], j["countries"]) for j in jobs], [("P_1", ["GB"]), ("P_3", ["IE"])])
+
+    def test_oracle(self):
+        rows = [{"Id": "210000001", "Title": "Lead Software Engineer - Python", "PostedDate": "2026-12-30", "PrimaryLocation": "GLASGOW, United Kingdom", "PrimaryLocationCountry": "GB", "secondaryLocations": []},
+                {"Id": "210000002", "Title": "Lead Software Engineer - Python", "PostedDate": "2026-12-30", "PrimaryLocation": "Plano, TX", "PrimaryLocationCountry": "US", "secondaryLocations": []}]
+        jobs = self.read({"name": "J", "system": "oracle", "host": "j.fa.oraclecloud.com", "site": "CX_1001"}, [
+            ("RequisitionDetails", {"items": [{"Title": rows[0]["Title"], "ExternalPostedStartDate": "2026-12-30T10:00:00+00:00", "ExternalDescriptionStr": JD}]}), ("Requisitions", {"items": [{"requisitionList": rows}]})])
+        self.assertEqual([j["ref"] for j in jobs], ["210000001"])
+        self.assertTrue(jobs[0]["url"].endswith("/CX_1001/job/210000001"))
+
+    def test_smartrecruiters_and_arbeitnow(self):
+        row = {"id": "77", "name": "Python Developer", "releasedDate": day(1), "location": {"city": "London", "country": "gb", "fullLocation": "London, England, United Kingdom", "hybrid": True}}
+        jobs = self.read({"name": "G", "system": "smartrecruiters", "id": "G"}, [("/postings/77", {"postingUrl": "https://jobs.smartrecruiters.com/G/77?x=1", "jobAd": {"sections": {"jobDescription": {"title": "Job", "text": JD}}}}),
+            ("/postings", {"totalFound": 1, "content": [row]})])
+        self.assertEqual((jobs[0]["url"], jobs[0]["workplace"]), ("https://jobs.smartrecruiters.com/G/77", "Hybrid"))
+        feed = lambda url, options: {"data": [{"slug": "a", "company_name": "Acme", "title": "Python Developer", "location": "Berlin", "created_at": NOW.timestamp(), "description": JD, "url": "https://www.arbeitnow.com/a"}] if options["params"]["page"] == 1 else []}
+        self.assertEqual(self.read({"name": "Arbeitnow", "system": "arbeitnow"}, [("arbeitnow", feed)])[0]["company"], "Acme")
+
+
+EMAIL, CODE = "me@example.com", "plum-Orbit-77-lantern"
+
+
+class Lock(unittest.TestCase):
+    def test_only_the_right_pair_opens_it(self):
+        data = seal({"jobs": ["Secret employer"]}, EMAIL, CODE, "me/site")
+        self.assertNotIn(b"Secret", data)
+        self.assertEqual(unseal(data, " ME@example.com ", CODE), {"jobs": ["Secret employer"]})
+        for email, code in [(EMAIL, CODE + "x"), ("you@example.com", CODE), (EMAIL, CODE.lower()), (CODE, EMAIL)]:
+            with self.assertRaises(LockError):
+                unseal(data, email, code)
+        with self.assertRaises(LockError):
+            unseal(data[:-1] + bytes([data[-1] ^ 1]), EMAIL, CODE)
+        self.assertNotEqual(data, seal({"jobs": ["Secret employer"]}, EMAIL, CODE, "me/site"))
+
+    def test_missing_or_weak_secrets_are_refused_without_showing_them(self):
+        for email, code in [("", ""), (EMAIL, ""), ("", CODE), (EMAIL, "123456"), (EMAIL, "1111111111111111111"), ("nobody", CODE)]:
+            with self.assertRaises(LockError) as caught:
+                credentials({"SITE_EMAIL": email, "SITE_CODE": code})
+            self.assertFalse(code and code in str(caught.exception))
+        self.assertEqual(credentials({"SITE_EMAIL": EMAIL, "SITE_CODE": CODE + "\n"}), (EMAIL, CODE))
+
+
+class Logos(unittest.TestCase):
+    def test_only_real_images_of_a_usable_size(self):
+        png = lambda size: b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + size.to_bytes(4, "big") * 2 + b"\0" * 9
+        self.assertEqual(image_type(png(128)), ".png")
+        self.assertIsNone(image_type(png(16)))
+        self.assertIsNone(image_type(b"<svg onload=alert(1)>"))
+
+    def test_saved_logo_is_reused_and_a_missing_one_is_skipped(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("builtins.print"), \
+                mock.patch("collector.logos.urllib.request.urlopen", side_effect=TimeoutError):
+            (Path(folder) / "acme-com.png").write_bytes(b"x")
+            self.assertEqual(collect_logos({"Acme": "acme.com", "Other": "other.com"}, folder), {"Acme": "acme-com.png"})
+
+
+class Pipeline(unittest.TestCase):
+    def job(self, **changes):
+        base = {"source": "greenhouse", "partial": False, "jd": "x" * 50, "title": "Python Engineer", "company": "Acme Ltd", "countries": ["GB"], "location": "London"}
+        return {**base, **changes}
+
+    def test_duplicates(self):
+        kept = pipeline.remove_duplicates([self.job(source="arbeitnow", company="ACME"), self.job(), self.job(location="Leeds"), self.job(countries=["DE"], location="Berlin")])
+        self.assertEqual(sorted(j["location"] for j in kept), ["Berlin", "London; Leeds"])
+        self.assertTrue(all(j["source"] == "greenhouse" for j in kept))
+
+    def test_agency_adverts_are_left_out_of_open_feeds(self):
+        raw = {"ref": "1", "company": "Hays Recruitment", "title": "Python Developer", "places": ["Berlin"], "posted": NOW, "html": JD, "url": "https://x.io/1"}
+        self.assertIsNone(pipeline.build_job(raw, {"name": "Arbeitnow", "system": "arbeitnow"}, {}, NOW))
+
+    def test_full_run_keeps_old_jobs_when_a_source_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pipeline.write_json(root / "config/settings.json", {"max_age_days": 30, "max_jobs": 10, "workday_limit": 20, "parallel_sources": 2})
+            pipeline.write_json(root / "config/companies.json", [{"name": "A", "system": "greenhouse", "id": "a"}, {"name": "B", "system": "greenhouse", "id": "b"}])
+            board = lambda i: {"jobs": [{"id": i, "title": f"Python Engineer {i}", "location": {"name": "London"}, "first_published": day(1), "content": JD, "absolute_url": f"https://x.io/{i}"}]}
+            read = lambda: unseal((root / "site/data/jobs.bin").read_bytes(), EMAIL, CODE)
+            with mock.patch.object(pipeline, "ROOT", root), mock.patch("builtins.print"):
+                with mock.patch.dict("os.environ", {"SITE_EMAIL": "", "SITE_CODE": ""}):
+                    self.assertEqual(pipeline.main(NOW), 1)
+                    self.assertFalse((root / "site").exists())
+            with mock.patch.object(pipeline, "ROOT", root), mock.patch("builtins.print"), \
+                    mock.patch.dict("os.environ", {"SITE_EMAIL": EMAIL, "SITE_CODE": CODE}):
+                with mock.patch.object(sources, "fetch_json", fake([("/a/", board(1)), ("/b/", board(2))])):
+                    self.assertEqual(pipeline.main(NOW), 0)
+                first = read()
+                with mock.patch.object(sources, "fetch_json", fake([("/a/", board(1))])):
+                    self.assertEqual(pipeline.main(NOW + timedelta(hours=3)), 0)
+                second = read()
+                with mock.patch.object(sources, "fetch_json", fake([])):
+                    self.assertEqual(pipeline.main(NOW + timedelta(hours=6)), 1)
+                self.assertEqual(read(), second)
+            self.assertEqual(len(first["jobs"]), 2)
+            self.assertEqual({j["id"]: j["firstSeen"] for j in first["jobs"]}, {j["id"]: j["firstSeen"] for j in second["jobs"]})
+            self.assertEqual([s["ok"] for s in second["sources"]], [True, False])
+
+
+if __name__ == "__main__":
+    unittest.main()

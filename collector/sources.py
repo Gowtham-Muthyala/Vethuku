@@ -1,0 +1,282 @@
+"""Part 5: one reader per career system. Each yields adverts in a common shape.
+
+A reader takes (company, options) and yields dicts with:
+  ref, title, company, places (list), countries (optional list of ISO codes),
+  posted (aware datetime or None), html, url, apply, salary, workplace, partial
+"""
+from __future__ import annotations
+
+import os
+import re
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+from .net import FetchError, fetch_json
+from .places import countries_in, is_vague
+from .scoring import title_matches
+
+UTC = timezone.utc
+
+
+def parse_date(value):
+    """ISO text, epoch seconds or epoch milliseconds to an aware datetime."""
+    if value in (None, ""):
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value / 1000 if value > 1e11 else value, UTC)
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def recent(posted, options):
+    return posted is None or posted >= options["cutoff"]
+
+
+def details(items, load, workers=6):
+    """Download full adverts in parallel. One broken advert never stops the rest."""
+    def safe(item):
+        try:
+            return load(item)
+        except (FetchError, KeyError, TypeError, IndexError):
+            return None
+    items = list(items)
+    with ThreadPoolExecutor(workers) as pool:
+        results = list(pool.map(safe, items))
+    if items and not any(results):
+        raise FetchError("found adverts but could not open any of them")
+    return [job for job in results if job]
+
+
+# ---- 5a. Greenhouse -------------------------------------------------------
+def greenhouse(company, options):
+    data = fetch_json(f"https://boards-api.greenhouse.io/v1/boards/{company['id']}/jobs?content=true", timeout=90)
+    for job in data["jobs"]:
+        places = [(job.get("location") or {}).get("name") or ""]
+        posted = parse_date(job.get("first_published") or job.get("updated_at"))
+        if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
+            yield {"ref": str(job["id"]), "title": job["title"], "places": places, "posted": posted,
+                   "html": job.get("content"), "url": job["absolute_url"], "apply": job["absolute_url"]}
+
+
+# ---- 5b. Lever ------------------------------------------------------------
+def lever(company, options):
+    for job in fetch_json(f"https://api.lever.co/v0/postings/{company['id']}?mode=json", timeout=90):
+        groups = job.get("categories") or {}
+        places = groups.get("allLocations") or [groups.get("location") or ""]
+        posted = parse_date(job.get("createdAt"))
+        if not (title_matches(job["text"]) and countries_in(*places) and recent(posted, options)):
+            continue
+        body = (job.get("description") or "") + "".join(
+            f"<h4>{part.get('text', '')}</h4><ul>{part.get('content', '')}</ul>" for part in job.get("lists") or []
+        ) + (job.get("additional") or "")
+        yield {"ref": job["id"], "title": job["text"], "places": places, "posted": posted, "html": body,
+               "url": job["hostedUrl"], "apply": job.get("applyUrl") or job["hostedUrl"],
+               "salary": _lever_salary(job.get("salaryRange")), "workplace": job.get("workplaceType")}
+
+
+def _lever_salary(pay):
+    if not pay or not pay.get("min"):
+        return ""
+    return f"{pay.get('currency', '')} {pay['min']:,.0f}–{pay.get('max') or pay['min']:,.0f}".strip()
+
+
+# ---- 5c. Ashby ------------------------------------------------------------
+def ashby(company, options):
+    url = f"https://api.ashbyhq.com/posting-api/job-board/{company['id']}?includeCompensation=true"
+    for job in fetch_json(url, timeout=90)["jobs"]:
+        address = ((job.get("address") or {}).get("postalAddress") or {})
+        main = ", ".join(x for x in (job.get("location"), address.get("addressCountry")) if x)
+        places = [main] + [x.get("location") or "" for x in job.get("secondaryLocations") or []]
+        posted = parse_date(job.get("publishedAt"))
+        if job.get("isListed") is False or not (
+                title_matches(job["title"]) and countries_in(*places) and recent(posted, options)):
+            continue
+        yield {"ref": job["id"], "title": job["title"], "places": places, "posted": posted,
+               "html": job.get("descriptionHtml") or job.get("descriptionPlain"), "url": job["jobUrl"],
+               "apply": job.get("applyUrl") or job["jobUrl"], "workplace": job.get("workplaceType"),
+               "salary": (job.get("compensation") or {}).get("compensationTierSummary") or ""}
+
+
+# ---- 5d. Workday ----------------------------------------------------------
+def workday(company, options):
+    host, tenant, site = company["host"], company["host"].split(".")[0], company["site"]
+    base = f"https://{host}/wday/cxs/{tenant}/{site}"
+    found, offset, total = {}, 0, 1
+    while offset < min(total, options["workday_limit"]):
+        page = fetch_json(f"{base}/jobs", body={"appliedFacets": {}, "limit": 20, "offset": offset,
+                                                "searchText": company.get("search", "python")})
+        rows = page.get("jobPostings") or []
+        total = page.get("total") or total  # later pages can report 0
+        if not rows:
+            break
+        for row in rows:
+            path, place = row.get("externalPath"), row.get("locationsText") or ""
+            if not path or not title_matches(row.get("title") or "") or not _posted_recently(row.get("postedOn"), options):
+                continue
+            # Office names such as "Glasgow Campus" match directly; "3 Locations" needs the full advert.
+            if countries_in(place) or is_vague(place) or countries_in(path.split("/")[2].replace("-", " ")):
+                found[path] = row
+        offset += 20
+
+    def load(path):
+        info = fetch_json(base + path)["jobPostingInfo"]
+        places = [info.get("location") or ""] + (info.get("additionalLocations") or [])
+        country = (((info.get("jobRequisitionLocation") or {}).get("country") or {}).get("alpha2Code") or "")
+        codes = set(countries_in(*places, (info.get("country") or {}).get("descriptor") or "", country))
+        url = info.get("externalUrl") or f"https://{host}/{site}{path}"
+        return {"ref": info.get("jobReqId") or path, "title": info["title"], "places": places, "countries": sorted(codes),
+                "posted": parse_date(info.get("startDate")), "html": info.get("jobDescription"),
+                "url": url, "apply": url, "workplace": info.get("remoteType")}
+
+    yield from details(found, load)
+
+
+def _posted_recently(label, options):
+    """Workday lists say 'Posted Today', 'Posted 8 Days Ago' or 'Posted 30+ Days Ago'."""
+    match = re.search(r"(\d+)(\+?) Days", label or "", re.I)
+    if not match:
+        return True
+    return not match.group(2) and int(match.group(1)) <= options["max_age_days"]
+
+
+# ---- 5e. Oracle Recruiting (JPMorganChase) ---------------------------------
+def oracle(company, options):
+    api = f"https://{company['host']}/hcmRestApi/resources/latest"
+    site, offset, found = company["site"], 0, {}
+    while offset < 1000:
+        finder = f"findReqs;siteNumber={site},keyword=python,limit=100,offset={offset},sortBy=POSTING_DATES_DESC"
+        page = fetch_json(f"{api}/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations"
+                          f"&finder={urllib.parse.quote(finder, safe=';=,')}")
+        rows = page["items"][0].get("requisitionList") or []
+        for row in rows:
+            others = row.get("secondaryLocations") or []
+            places = [row.get("PrimaryLocation") or ""] + [x.get("Name") or "" for x in others]
+            codes = countries_in(row.get("PrimaryLocationCountry") or "", *(x.get("CountryCode") or "" for x in others))
+            if codes and title_matches(row["Title"]) and recent(parse_date(row.get("PostedDate")), options):
+                found[row["Id"]] = (row, places, codes)
+        oldest = parse_date(rows[-1].get("PostedDate")) if rows else None
+        if len(rows) < 100 or (oldest and oldest < options["cutoff"]):
+            break
+        offset += 100
+
+    def load(key):
+        row, places, codes = found[key]
+        finder = f'ById;Id="{key}",siteNumber={site}'
+        item = fetch_json(f"{api}/recruitingCEJobRequisitionDetails?expand=all&onlyData=true"
+                          f"&finder={urllib.parse.quote(finder, safe=';=,')}")["items"][0]
+        body = "".join(item.get(field) or "" for field in (
+            "ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
+        url = f"https://{company['host']}/hcmUI/CandidateExperience/en/sites/{site}/job/{key}"
+        return {"ref": str(key), "title": item.get("Title") or row["Title"], "places": places, "countries": codes,
+                "posted": parse_date(item.get("ExternalPostedStartDate") or row.get("PostedDate")),
+                "html": body, "url": url, "apply": url, "workplace": row.get("WorkplaceType")}
+
+    yield from details(found, load)
+
+
+# ---- 5f. SmartRecruiters --------------------------------------------------
+def smartrecruiters(company, options):
+    base, offset, found = f"https://api.smartrecruiters.com/v1/companies/{company['id']}/postings", 0, {}
+    while offset < 1000:
+        page = fetch_json(base, params={"q": "python", "limit": 100, "offset": offset})
+        rows = page.get("content") or []
+        for row in rows:
+            place = row.get("location") or {}
+            if (title_matches(row["name"]) and countries_in((place.get("country") or "").upper())
+                    and recent(parse_date(row.get("releasedDate")), options)):
+                found[row["id"]] = row
+        offset += 100
+        if offset >= (page.get("totalFound") or 0) or not rows:
+            break
+
+    def load(key):
+        row, item = found[key], fetch_json(f"{base}/{key}")
+        sections = (item.get("jobAd") or {}).get("sections") or {}
+        body = "".join(f"<h4>{part.get('title') or ''}</h4>{part.get('text') or ''}" for part in (
+            sections.get(name) or {} for name in ("jobDescription", "qualifications", "additionalInformation", "companyDescription")))
+        place = row["location"]
+        url = (item.get("postingUrl") or f"https://jobs.smartrecruiters.com/{company['id']}/{key}").split("?")[0]
+        return {"ref": str(key), "title": row["name"], "posted": parse_date(row.get("releasedDate")), "html": body, "url": url, "apply": url,
+                "places": [place.get("fullLocation") or place.get("city") or ""], "countries": [place["country"].upper()],
+                "workplace": "Remote" if place.get("remote") else "Hybrid" if place.get("hybrid") else ""}
+
+    yield from details(found, load)
+
+
+# ---- 5g. Arbeitnow (open feed, mostly Germany) ------------------------------
+def arbeitnow(company, options):
+    for page_number in range(1, 13):
+        rows = fetch_json("https://www.arbeitnow.com/api/job-board-api", params={"page": page_number}).get("data") or []
+        for job in rows:
+            posted, places = parse_date(job.get("created_at")), [job.get("location") or ""]
+            if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
+                yield {"ref": job["slug"], "company": job["company_name"], "title": job["title"], "places": places,
+                       "posted": posted, "html": job.get("description"), "url": job["url"], "apply": job["url"],
+                       "workplace": "Remote" if job.get("remote") else ""}
+        oldest = parse_date(rows[-1].get("created_at")) if rows else None
+        if not rows or (oldest and oldest < options["cutoff"]):
+            break
+
+
+# ---- 5h. Optional feeds that need a free key ---------------------------------
+def reed(company, options):
+    auth = os.environ["REED_API_KEY"] + ":"
+    base, found = "https://www.reed.co.uk/api/1.0", {}
+    for skip in range(0, 500, 100):
+        rows = fetch_json(f"{base}/search", basic_auth=auth, params={
+            "keywords": "python", "resultsToTake": 100, "resultsToSkip": skip, "postedByDirectEmployer": "true"}).get("results") or []
+        for row in rows:
+            posted = _uk_date(row.get("date"))
+            if title_matches(row["jobTitle"]) and recent(posted, options):
+                found[row["jobId"]] = (row, posted)
+        if len(rows) < 100:
+            break
+
+    def load(key):
+        row, posted = found[key]
+        item = fetch_json(f"{base}/jobs/{key}", basic_auth=auth)
+        low, high = row.get("minimumSalary"), row.get("maximumSalary")
+        return {"ref": str(key), "company": row["employerName"], "title": row["jobTitle"], "posted": posted,
+                "places": [row.get("locationName") or "United Kingdom"], "countries": ["GB"], "html": item.get("jobDescription"),
+                "url": row["jobUrl"], "apply": item.get("externalUrl") or row["jobUrl"],
+                "salary": f"£{low:,.0f}–£{high:,.0f}" if low and high else ""}
+
+    yield from details(found, load)
+
+
+def _uk_date(value):
+    try:
+        return datetime.strptime(value, "%d/%m/%Y").replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return None
+
+
+def adzuna(company, options):
+    keys = {"app_id": os.environ["ADZUNA_APP_ID"], "app_key": os.environ["ADZUNA_APP_KEY"]}
+    for code in ("gb", "de", "nl"):
+        for page in range(1, 5):
+            rows = fetch_json(f"https://api.adzuna.com/v1/api/jobs/{code}/search/{page}", params={
+                **keys, "what": "python", "results_per_page": 50, "sort_by": "date",
+                "max_days_old": options["max_age_days"]}).get("results") or []
+            for job in rows:
+                if title_matches(job["title"]):
+                    yield {"ref": str(job["id"]), "company": (job.get("company") or {}).get("display_name") or "Not named",
+                           "title": re.sub(r"<[^>]+>", "", job["title"]), "posted": parse_date(job.get("created")),
+                           "places": [(job.get("location") or {}).get("display_name") or ""], "countries": [code.upper()],
+                           "html": job.get("description"), "url": job["redirect_url"], "apply": job["redirect_url"], "partial": True}
+            if len(rows) < 50:
+                break
+
+
+READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": workday, "oracle": oracle,
+           "smartrecruiters": smartrecruiters, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
+NEEDS_KEYS = {"reed": ["REED_API_KEY"], "adzuna": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]}
+
+
+def make_options(settings, now):
+    return {"cutoff": now - timedelta(days=settings["max_age_days"]), "max_age_days": settings["max_age_days"],
+            "workday_limit": settings["workday_limit"]}

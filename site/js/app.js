@@ -1,0 +1,72 @@
+/* Part 4: start-up, page switching, dialogs. */
+import { $, DAY, ago, el, plural, setLogos, settings, toast } from "./core.js";
+import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, startTracker } from "./tracker.js";
+import { signIn, signOut } from "./lock.js";
+import { closeJob, drawJobs, jobKeys, newCount, relink, startJobs, visitSummary } from "./jobs.js";
+
+let meta = { jobs: [], sources: [] };
+
+function go(page) {
+  document.body.dataset.page = page; closeJob();
+  for (const name of ["jobs", "tracker"]) $("page-" + name).hidden = name !== page;
+  for (const node of document.querySelectorAll("[data-go]")) node.toggleAttribute("aria-current", node.dataset.go === page);
+  if (location.hash.slice(1) !== page) history.replaceState(null, "", "#" + page);
+  if (page === "tracker") drawTracker(); else drawJobs();
+}
+function drawGoal() {
+  const goal = settings.read("goal", 20), done = appliedThisWeek();
+  $("goal-count").textContent = `${done} of ${goal}`; $("goal-text").textContent = done >= goal ? "applied this week. Goal met" : "applied this week";
+  $("goal-blocks").replaceChildren(...Array.from({ length: goal }, (_, n) => el("i", { class: n < done ? "on" : "" })));
+  $("nav-tracker").textContent = dueCount() || ""; $("nav-tracker").title = dueCount() ? `${plural(dueCount(), "job")} needing action` : "";
+}
+function drawSources() {
+  const failed = meta.sources.filter((s) => !s.ok);
+  $("sources-note").textContent = !meta.sources.length ? "No check has finished yet." : failed.length ? `${meta.sources.length - failed.length} of ${meta.sources.length} sources worked in the last check. Earlier adverts are kept for the rest.` : `All ${meta.sources.length} sources worked in the last check.`;
+  $("sources-list").replaceChildren(el("table", {}, el("tbody", {}, [...failed, ...meta.sources.filter((s) => s.ok)].map((s) => el("tr", {}, el("td", {}, s.name, !s.ok && el("div", { class: "due" }, s.problem)), el("td", {}, s.ok ? String(s.jobs) : "Failed"))))));
+}
+function drawBackupNote() {
+  const last = settings.read("backup", null);
+  $("backup-note").textContent = last ? `Last backup: ${ago(last)}. Clearing your browser data would erase the tracker.` : "Clearing your browser data would erase the tracker, so download a backup now and then.";
+}
+function wire() {
+  startTracker();
+  for (const node of document.querySelectorAll("[data-go]")) node.addEventListener("click", () => go(node.dataset.go));
+  for (const node of document.querySelectorAll("[data-open]")) node.addEventListener("click", () => {
+    for (const open of document.querySelectorAll("dialog[open]")) open.close();
+    if (node.dataset.open === "sources-dialog") drawSources(); else { drawBackupNote(); $("goal-input").value = settings.read("goal", 20); }
+    $(node.dataset.open).showModal();
+  });
+  for (const dialog of document.querySelectorAll(".modal")) dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+  for (const node of document.querySelectorAll("[data-signout]")) node.addEventListener("click", signOut);
+  $("import").addEventListener("change", async (event) => {
+    const file = event.target.files[0]; event.target.value = ""; if (!file) return;
+    try {
+      const { read, added } = await importData(await file.text());
+      $("import-note").textContent = `Read ${plural(read, "job")}. ${added === read ? "All are now in your tracker." : `${added} added or updated, the rest were already up to date.`}`; drawJobs();
+      navigator.storage?.persist?.();
+    } catch { $("import-note").textContent = "That file isn’t a Job Hunt Hub data.json or a backup from this page."; }
+  });
+  $("export-backup").addEventListener("click", () => { exportBackup(); drawBackupNote(); }); $("export-csv").addEventListener("click", exportCsv); $("export-hub").addEventListener("click", exportHub);
+  $("goal-input").addEventListener("change", (event) => { const goal = Math.min(60, Math.max(1, Math.round(event.target.valueAsNumber) || 20)); event.target.value = goal; settings.write("goal", goal); drawGoal(); });
+  addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]") || event.target.matches("input, select, textarea") || document.body.dataset.page !== "jobs") return;
+    jobKeys(event);
+  });
+  addEventListener("hashchange", () => { if (["#jobs", "#tracker"].includes(location.hash)) go(location.hash.slice(1)); });
+}
+async function start() {
+  const data = await signIn(); // nothing below runs, and no tracker data is read, until this succeeds
+  const failed = !data; if (data) meta = data;
+  for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
+  wire(); await loadTracker(() => { relink(); drawGoal(); });
+  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(location.hash === "#tracker" ? "tracker" : "jobs");
+  if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
+  const fresh = newCount(), updated = new Date(meta.updated);
+  $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Job finder` : "Job finder";
+  $("checked").textContent = `Checked ${ago(updated)}`; $("source-alert").hidden = meta.sources.every((s) => s.ok);
+  if (Date.now() - updated > DAY) toast("Jobs haven’t been checked for over a day. Look at GitHub Actions.");
+  if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; }
+  settings.write("lastVisit", meta.updated);
+  if (allItems().length) navigator.storage?.persist?.();
+}
+start();

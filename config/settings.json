@@ -1,0 +1,6 @@
+{
+  "max_age_days": 30,
+  "max_jobs": 800,
+  "workday_limit": 600,
+  "parallel_sources": 8
+}

@@ -1,0 +1,5 @@
+site/data/jobs.*
+__pycache__/
+*.tmp
+.DS_Store
+site/logos/

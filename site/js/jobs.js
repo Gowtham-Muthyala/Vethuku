@@ -1,0 +1,133 @@
+/* Part 3: the Jobs page. Reads the collected adverts and hands chosen ones to the tracker. */
+import { $, DAY, FIT, ago, button, copy, el, emptyBox, icon, logo, plainText, plural, settings, startOfToday, toast } from "./core.js";
+import { addFromJob, advert, makeMatcher, openItem, removeItem } from "./tracker.js";
+
+const COUNTRIES = { GB: "UK", IE: "Ireland", DE: "Germany", NL: "Netherlands", JP: "Japan" };
+export const SYSTEMS = { oracle: "Company site", workday: "Company site", greenhouse: "Company site (Greenhouse)", lever: "Company site (Lever)", ashby: "Company site (Ashby)",
+  smartrecruiters: "Company site (SmartRecruiters)", arbeitnow: "Arbeitnow", reed: "Reed", adzuna: "Adzuna" };
+const SELECTS = ["age", "fit", "visa", "sort"], PAGE = 60;
+const remembered = settings.read("filters", {});
+const state = { jobs: [], country: remembered.country || "all", open: null, asking: null, shown: PAGE, lastVisit: settings.read("lastVisit", null), skipped: settings.read("skipped", {}) };
+
+// ---- 3a. Filtering ------------------------------------------------------------
+const when = (job) => new Date(job.posted || job.firstSeen);
+const isNew = (job) => !state.lastVisit || job.firstSeen > state.lastVisit;
+const wide = () => matchMedia("(min-width: 901px)").matches;
+export function relink() { const match = makeMatcher(); state.skipped = settings.read("skipped", {}); for (const job of state.jobs) job.link = match(job); }
+function matches(job, country = state.country) {
+  if (job.link.same || Boolean(state.skipped[job.id]) !== $("skipped").checked) return false;
+  if (country !== "all" && !job.countries.includes(country)) return false;
+  if (Date.now() - when(job) > Number($("age").value) * DAY) return false;
+  const fit = $("fit").value, visa = $("visa").value;
+  if ((fit === "strong" && job.fit !== "strong") || (fit === "good" && job.fit === "stretch")) return false;
+  if ((visa === "yes" && job.visa !== "yes") || (visa === "notno" && job.visa === "no")) return false;
+  if ($("english").checked && job.language) return false;
+  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  job.haystack ??= `${job.title} ${job.company} ${job.location} ${job.jd.replace(/<[^>]+>/g, " ")}`.toLowerCase();
+  return words.every((word) => job.haystack.includes(word));
+}
+const dayStamp = (job) => when(job).setHours(0, 0, 0, 0);
+function visible() {
+  const order = $("sort").value === "fit" ? (a, b) => b.score - a.score || when(b) - when(a) : (a, b) => dayStamp(b) - dayStamp(a) || b.score - a.score;
+  return state.jobs.filter((job) => matches(job)).sort(order);
+}
+export const newCount = () => state.jobs.filter((job) => isNew(job) && matches(job, "all")).length;
+function groupName(job) {
+  if ($("sort").value === "fit") return FIT[job.fit];
+  const date = when(job), today = startOfToday();
+  return date >= today ? "Today" : date >= today - DAY ? "Yesterday" : date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+}
+
+// ---- 3b. List -------------------------------------------------------------------
+export function drawJobs() {
+  const jobs = visible(), total = (code) => state.jobs.filter((job) => matches(job, code)).length;
+  if (!jobs.some((job) => job.id === state.open)) { state.open = wide() && jobs[0] ? jobs[0].id : null; state.asking = null; }
+  $("nav-jobs").textContent = total("all") || "";
+  $("countries").replaceChildren(...["all", ...Object.keys(COUNTRIES)].map((code) => el("button", { type: "button", "aria-pressed": String(state.country === code), onclick: () => { state.country = code; restart(); } },
+    code === "all" ? "All" : COUNTRIES[code], el("b", {}, String(total(code))))));
+  const nodes = []; let group;
+  for (const job of jobs.slice(0, state.shown)) {
+    if (groupName(job) !== group) nodes.push(el("h2", {}, group = groupName(job)));
+    nodes.push(el("button", { type: "button", class: "row" + (isNew(job) ? " fresh" : ""), "aria-current": String(job.id === state.open), "data-id": job.id, onclick: () => openJob(job.id) },
+      logo(job.company), el("span", { class: "row-text" }, el("strong", {}, job.title), el("span", { class: "soft" }, job.company), el("span", { class: "soft" }, job.location), tags(job))));
+  }
+  if (jobs.length > state.shown) nodes.push(button(`Show more (${jobs.length - state.shown} left)`, null, () => { state.shown += PAGE; drawJobs(); }, { class: "btn more" }));
+  $("list").replaceChildren(...(nodes.length ? nodes : [nothing()]));
+  drawDetail();
+  settings.write("filters", { country: state.country, english: $("english").checked, ...Object.fromEntries(SELECTS.map((id) => [id, $(id).value])) });
+}
+const tags = (job) => el("span", { class: "tags" }, el("span", { class: "tag " + job.fit }, FIT[job.fit]), job.visa === "yes" && el("span", { class: "tag yes" }, "Sponsorship"),
+  job.visa === "no" && el("span", { class: "tag no" }, "No sponsorship"), job.language && el("span", { class: "tag no" }, `Needs ${job.language}`), job.link.similar && el("span", { class: "tag" }, "Similar in tracker"));
+function nothing() {
+  if (!state.jobs.length) return emptyBox("No jobs collected yet", "The first automatic check fills this page. Choose Check now to start one, then refresh in a few minutes.");
+  if ($("skipped").checked) return emptyBox("Nothing skipped here", "Jobs you skip wait here in case you change your mind.");
+  return emptyBox("You’re all caught up", "No more jobs match these filters. Widen them, or come back after the next check.", button("Show everything", null, () => {
+    $("search").value = ""; $("age").value = "30"; $("fit").value = "all"; $("visa").value = "all"; $("english").checked = false; state.country = "all"; restart(); }));
+}
+function restart() { state.shown = PAGE; drawJobs(); $("list").scrollTop = 0; }
+
+// ---- 3c. Advert -----------------------------------------------------------------
+function openJob(id) {
+  state.open = id; state.asking = null; document.body.classList.add("reading");
+  for (const row of document.querySelectorAll(".row")) row.setAttribute("aria-current", String(row.dataset.id === id));
+  drawDetail(); $("detail").scrollTop = 0; if (!wide()) $("detail").focus();
+}
+export const closeJob = () => { document.body.classList.remove("reading"); };
+const current = () => state.jobs.find((job) => job.id === state.open);
+/** After a decision, move straight to the next advert in the list. */
+function decide(job, action) {
+  const jobs = visible(), next = jobs[jobs.indexOf(job) + 1] || jobs[jobs.indexOf(job) - 1];
+  action(); state.open = wide() ? next?.id ?? null : null; state.asking = null; if (!wide()) closeJob();
+  drawJobs(); $("detail").scrollTop = 0; document.querySelector(".row[aria-current=true]")?.scrollIntoView({ block: "nearest" });
+}
+function track(job, status) {
+  decide(job, () => { addFromJob(job, status); });
+  toast(status === "Applied" ? "Added to Applied. Reminder set for next week." : "Saved to your tracker", () => { removeItem("job-" + job.id); state.open = job.id; drawJobs(); });
+}
+function skip(job, on = true) {
+  const set = (value) => { if (value) state.skipped[job.id] = Date.now(); else delete state.skipped[job.id]; settings.write("skipped", state.skipped); };
+  decide(job, () => set(on)); toast(on ? "Skipped" : "Back in your list", () => { set(!on); state.open = job.id; drawJobs(); });
+}
+function apply(job) { state.asking = job.id; setTimeout(drawDetail, 300); }
+function drawDetail() {
+  const job = current(), box = $("detail");
+  if (!job) { closeJob(); return box.replaceChildren(); }
+  const skipped = Boolean(state.skipped[job.id]), score = el("div", { class: `score ${job.fit}`, role: "img", "aria-label": `${FIT[job.fit]}, ${job.score} out of 100` }, el("b", {}, String(job.score)));
+  score.style.setProperty("--score", job.score);
+  box.replaceChildren(...[
+    el("button", { type: "button", class: "btn back", onclick: closeJob }, icon("chevron-left"), "All jobs"),
+    el("header", { class: "job-head" }, logo(job.company, "large"), el("div", {}, el("h2", {}, job.title), el("p", {}, job.company)), score),
+    el("ul", { class: "facts" }, el("li", {}, icon("map-pin"), job.location), el("li", {}, icon("clock"), job.posted ? `Posted ${ago(when(job))}` : `Found ${ago(when(job))}`),
+      job.workplace && el("li", {}, icon("briefcase-business"), job.workplace), job.salary && el("li", {}, icon("banknote"), job.salary)),
+    el("div", { class: "actions" }, el("a", { class: "btn primary big", id: "apply", href: job.apply, target: "_blank", rel: "noopener noreferrer", onclick: () => apply(job) }, "Apply now", icon("external-link")),
+      button("Save", "bookmark", () => track(job, "To apply")), skipped ? button("Put back", "check", () => skip(job, false)) : button("Skip", "eye-off", () => skip(job)),
+      button("Copy advert", "copy", () => copy(`${job.title}\n${job.company}\n${job.location}\n${job.url}\n\n${plainText(job.jd)}`))),
+    state.asking === job.id && el("div", { class: "ask", role: "status" }, el("strong", {}, "Did you apply?"), button("Yes, track it", "check", () => track(job, "Applied"), { class: "btn primary" }), button("Not yet", null, () => { state.asking = null; drawDetail(); })),
+    job.link.similar && el("p", { class: "ask" }, `You already have this title at ${job.company}: ${job.link.similar.status}. This looks like a separate advert.`, button("See it", null, () => openItem(job.link.similar.id))),
+    el("section", { class: "why" }, el("h3", {}, `Why it’s a ${FIT[job.fit].toLowerCase()}`),
+      job.good.length > 0 && el("ul", { class: "ticks" }, job.good.map((text) => el("li", {}, icon("check"), text))), job.watch.length > 0 && el("ul", { class: "ticks watch" }, job.watch.map((text) => el("li", {}, icon("x"), text))),
+      el("p", {}, { yes: "The advert mentions sponsorship.", no: "The advert says there is no sponsorship.", unknown: "The advert doesn’t mention sponsorship, so ask on the first call." }[job.visa], ` Start from your ${job.cv} CV.`)),
+    job.partial && el("p", { class: "ask" }, "This source only shares a short extract. Open the original for the full advert."),
+    advert(job.jd),
+    el("p", { class: "soft foot" }, job.ref.length < 60 && `Reference ${job.ref}. `, el("a", { href: job.url, target: "_blank", rel: "noopener noreferrer" }, SYSTEMS[job.source] || job.source))].filter(Boolean));
+}
+
+// ---- 3d. Start --------------------------------------------------------------------
+export function startJobs(jobs) {
+  state.jobs = jobs; for (const id of SELECTS) if (remembered[id]) $(id).value = remembered[id];
+  if (remembered.english === false) $("english").checked = false;
+  for (const id of [...SELECTS, "english", "skipped"]) $(id).addEventListener("change", restart);
+  let typing; $("search").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(restart, 150); });
+  $("filter-toggle").addEventListener("click", () => { const open = $("filters").classList.toggle("open"); $("filter-toggle").setAttribute("aria-expanded", String(open)); });
+  relink();
+}
+export function jobKeys(event) {
+  const job = current(), key = event.key.toLowerCase();
+  if (key === "/") { event.preventDefault(); $("search").focus(); }
+  else if (key === "j" || key === "k") {
+    const rows = [...document.querySelectorAll(".row")], at = rows.findIndex((row) => row.dataset.id === state.open), row = rows[at + (key === "j" ? 1 : -1)];
+    if (row) { openJob(row.dataset.id); row.scrollIntoView({ block: "nearest" }); }
+  } else if (job && key === "s") track(job, "To apply"); else if (job && key === "x") skip(job, !state.skipped[job.id]); else if (job && key === "a") $("apply").click(); else if (key === "escape") closeJob();
+}
+export const visitSummary = () => { const n = newCount(); return !state.lastVisit ? `${plural(n, "matching job")} to review` : n ? `${plural(n, "new job")} since your last visit` : "Nothing new since your last visit"; };
