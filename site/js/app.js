@@ -1,6 +1,6 @@
 /* Part 4: start-up, page switching, dialogs. */
 import { $, DAY, ago, el, icon, logo, plural, setLogos, setTheme, settings, toast } from "./core.js";
-import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, reloadTracker, startTracker } from "./tracker.js";
+import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, keepPosted, loadTracker, reloadTracker, startTracker } from "./tracker.js";
 import { drawResumes, loadResumes, reloadResumes, startResumes } from "./resumes.js";
 import { drawDaily, tickDaily } from "./daily.js";
 import { addEarlier, loadShared, makeVault, onOutsideChange, saveShared } from "./store.js";
@@ -97,7 +97,7 @@ async function start() {
   await loadShared().catch(() => {}); wire(); await loadTracker(() => { relink(); drawGoal(); }); await loadResumes();
   setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(PAGES.find((page) => location.hash === `#${page}`) || "jobs"); setInterval(tickDaily, 20_000); addEventListener("visibilitychange", tickDaily); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
   if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = $("checked-small").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
-  onOutsideChange(reload); startSync(meta.sync, drawSync); setInterval(drawSync, 30_000);
+  onOutsideChange(reload); startSync(meta.sync, () => { drawSync(); if (syncState().state === "done") keepPosted().catch(() => {}); }); if (syncState().state === "off") keepPosted().catch(() => {}); setInterval(drawSync, 30_000);
   const fresh = newCount(), updated = new Date(meta.updated);
   $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Vethuku` : "Vethuku";
   drawChecked(); $("source-alert").hidden = meta.sources.every((s) => s.ok);

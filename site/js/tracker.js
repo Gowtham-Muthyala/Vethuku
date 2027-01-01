@@ -1,5 +1,5 @@
 /* Part 2: the application tracker. Everything here stays in this browser. */
-import { $, DAY, ago, button, companyKey, copy, daysAgo, download, el, emptyBox, fromDay, icon, isoDay, logo, plainText, plural, scoreRing, settings, shortDate, sourceName, startOfToday, tidy, toast, webLink } from "./core.js";
+import { $, DAY, ago, button, companyKey, copy, daysAgo, download, el, emptyBox, fromDay, icon, isBoard, isoDay, logo, plainText, plural, scoreRing, settings, shortDate, sourceName, startOfToday, tidy, toast, webLink } from "./core.js";
 import { assess, whyBox } from "./fit.js";
 import { fromPage, splitHeader, tidyAdvert, tidyText } from "./format.js";
 import { openBrief, resumeSection, resumesForBackup, resumesFromBackup } from "./resumes.js";
@@ -42,6 +42,26 @@ const siteOf = (item) => { try { return new URL(item.url).hostname.replace(/^www
 function scored(item) { const text = advertText(item), found = text && assess(item.role, text); return found || Object.fromEntries(["score", "fit", "good", "watch", "visa", "language", "cv"].map((key) => [key, undefined])); }
 const twin = (item) => allItems().find((other) => other.id !== item.id && ((webLink(item.url) && webLink(item.url) === webLink(other.url)) || (companyKey(item.company) === companyKey(other.company) && tidy(item.role) === tidy(other.role))));
 
+// ---- When the employer posted it. Jobs saved before dates were kept borrow the one on the Jobs page. ----
+/** { at, listed }: a day, and whether it is only the day a job board listed the advert. */
+function postedOn(item) {
+  if (item.posted !== undefined) return { at: fromDay(item.posted), listed: !!item.postedListed };
+  const live = postedFrom(liveScores.get(item.id)); return { at: fromDay(live.posted), listed: !!live.postedListed };
+}
+const postedFrom = (job) => (job?.posted ? { posted: isoDay(new Date(job.posted)), postedListed: job.listed ?? isBoard(job.source) } : {});
+const postedLine = (item) => { const { at, listed } = postedOn(item); return at ? `${listed ? "Listed" : "Posted"} ${daysAgo(at)}` : ""; };
+/** "3 days after posting", or nothing when a date is missing or the advert was posted again later. */
+function speed(item) {
+  const { at, listed } = postedOn(item), applied = fromDay(item.applied); if (!at || !applied || applied < at) return "";
+  const days = Math.round((applied - at) / DAY), word = listed ? "listing" : "posting"; return days ? `${plural(days, "day")} after ${word}` : `same day as ${word}`;
+}
+/** Keeps the borrowed dates for when the advert leaves the Jobs page. Only called once this device has the latest data, so nothing newer is overwritten. */
+export async function keepPosted() {
+  await refill();
+  const found = allItems().filter((item) => item.posted === undefined && liveScores.get(item.id)?.posted).map((item) => ({ ...item, ...postedFrom(liveScores.get(item.id)) }));
+  if (!found.length) return; for (const item of found) items.set(item.id, item); database.put(found).catch(() => {});
+}
+
 /** Attaches a stored resume to a job, or takes it off. */
 export function setResume(item, resume, quiet = false) { return update(items.get(item.id) || item, { resume: resume || undefined }, { quiet }); }
 const lacksResume = (item) => !item.resume && (item.status === "Applied" || item.status === "Interviewing");
@@ -73,7 +93,7 @@ export function moveItem(item, status) {
 export function addFromJob(job, status) {
   const existing = items.get("job-" + job.id);
   if (existing) return moveItem(existing, status);
-  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, score: job.score, fit: job.fit, url: job.apply, salary: job.salary || "", good: job.good, watch: job.watch, visa: job.visa, language: job.language, cv: job.cv,
+  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, score: job.score, fit: job.fit, url: job.apply, salary: job.salary || "", good: job.good, watch: job.watch, visa: job.visa, language: job.language, cv: job.cv, ...postedFrom(job),
     recruiter: "", applied: "", next: "", nextDate: "", notes: "", jd: job.jd, createdAt: Date.now(), updatedAt: Date.now() };
   const item = { ...blank, ...stageChanges(blank, status), history: [{ stage: status, at: isoDay() }] };
   store(item); onChange(); drawTracker();
@@ -124,7 +144,7 @@ export async function importData(text) {
     });
   } else throw new Error("unknown file");
   const wanted = incoming.filter((item) => !items.has(item.id) || items.get(item.id).updatedAt < item.updatedAt);
-  for (const item of wanted) { const had = items.get(item.id) || {}; for (const key of ["resume", "history", "rounds", "roundsTotal", "skipped"]) if (had[key] && !item[key]) item[key] = had[key]; items.set(item.id, item); } // the Hub knows nothing about these
+  for (const item of wanted) { const had = items.get(item.id) || {}; for (const key of ["resume", "history", "rounds", "roundsTotal", "skipped", "posted", "postedListed"]) if (had[key] && !item[key]) item[key] = had[key]; items.set(item.id, item); } // the Hub knows nothing about these
   await database.put(wanted);
   if (data.jobfinderBackup && data.skipped) { settings.write("skipped", { ...settings.read("skipped", {}), ...data.skipped }); await saveShared(); }
   onChange(); drawTracker();
@@ -136,8 +156,8 @@ export async function exportBackup() {
 }
 export function exportCsv() {
   const cell = (value) => { let text = String(value ?? ""); if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; return `"${text.replace(/"/g, '""')}"`; };
-  const rows = [["Company", "Role", "Stage", "Applied", "Days in stage", "Interviews", "Next step", "Next date", "Location", "Salary", "Contact", "Source", "Resume", "Link", "Notes"],
-    ...allItems().map((i) => [i.company, i.role, i.skipped ? "Skipped" : i.status, i.applied, daysInStage(i), roundLine(i), i.next, i.nextDate, i.location, i.salary, i.recruiter, isManual(i) ? "Added manually" : i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.resume?.name, i.url, i.notes])];
+  const rows = [["Company", "Role", "Stage", "Posted", "Applied", "Days from posting to applying", "Days in stage", "Interviews", "Next step", "Next date", "Location", "Salary", "Contact", "Source", "Resume", "Link", "Notes"],
+    ...allItems().map((i) => [i.company, i.role, i.skipped ? "Skipped" : i.status, postedOn(i).at ? isoDay(postedOn(i).at) : "", i.applied, speed(i) ? Math.round((fromDay(i.applied) - postedOn(i).at) / DAY) : "", daysInStage(i), roundLine(i), i.next, i.nextDate, i.location, i.salary, i.recruiter, isManual(i) ? "Added manually" : i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.resume?.name, i.url, i.notes])];
   download(`job-tracker-${isoDay()}.csv`, "\ufeff" + rows.map((row) => row.map(cell).join(",")).join("\r\n"), "text/csv");
 }
 export function exportHub() {
@@ -208,7 +228,7 @@ function board(list) {
     }, el("h2", {}, stage, el("b", {}, String(cards.length))),
     el("div", { class: "cards" }, cards.slice(0, limit).map((item) => el("article", { class: "card", draggable: "true", "data-id": item.id,
       ondragstart: (event) => { event.dataTransfer.setData("text/plain", item.id); event.dataTransfer.effectAllowed = "move"; } },
-      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("button", { type: "button", class: "card-open", onclick: () => openItem(item.id) }, item.role || "No title"), el("div", { class: "card-foot" }, el("span", { class: "meta" }, statusLine(item), item.status === "Interviewing" && el("span", {}, icon("list"), roundLine(item) || (daysInStage(item) === null ? "Add the interview rounds" : `Interviewing for ${plural(daysInStage(item), "day")}`)), item.resume && el("span", {}, icon("file-text"), "Resume attached"), isManual(item) && el("span", {}, icon("plus"), "Added manually")), stage === "To apply" && quick(item)))),
+      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("button", { type: "button", class: "card-open", onclick: () => openItem(item.id) }, item.role || "No title"), el("div", { class: "card-foot" }, el("span", { class: "meta" }, postedLine(item) && el("span", {}, icon("briefcase-business"), postedLine(item)), (item.status !== "To apply" || item.nextDate || !postedLine(item)) && statusLine(item), speed(item) && el("span", {}, icon("circle-check"), `Applied ${speed(item)}`), item.status === "Interviewing" && el("span", {}, icon("list"), roundLine(item) || (daysInStage(item) === null ? "Add the interview rounds" : `Interviewing for ${plural(daysInStage(item), "day")}`)), item.resume && el("span", {}, icon("file-text"), "Resume attached"), isManual(item) && el("span", {}, icon("plus"), "Added manually")), stage === "To apply" && quick(item)))),
     cards.length > limit && button(`Show ${Math.min(20, cards.length - limit)} more`, null, () => { view.more[stage] = limit + 20; drawTracker(); }),
     !cards.length && el("p", { class: "soft none" }, { "To apply": "Save jobs to line them up here.", Applied: "Nothing waiting for a reply.", Interviewing: "Move a job here when they invite you.", Offer: "This is the goal.", Rejected: "None so far." }[stage])));
     return column;
@@ -216,14 +236,14 @@ function board(list) {
 }
 function table(list) {
   const columns = [["company", "Company", (i) => i.company.toLowerCase()], ["role", "Role", (i) => i.role.toLowerCase()], ["status", "Stage", (i) => STAGES.indexOf(i.status)],
-    ["applied", "Applied", (i) => i.applied], ["next", "Next step", (i) => (DONE.has(i.status) ? "" : i.nextDate)], ["days", "In this stage", (i) => daysInStage(i) ?? ""], ["updated", "Changed", (i) => i.updatedAt]];
+    ["posted", "Posted", (i) => +postedOn(i).at || ""], ["applied", "Applied", (i) => i.applied], ["next", "Next step", (i) => (DONE.has(i.status) ? "" : i.nextDate)], ["days", "In this stage", (i) => daysInStage(i) ?? ""], ["updated", "Changed", (i) => i.updatedAt]];
   const [key, way] = view.sort, value = columns.find((c) => c[0] === key)[2];
   list.sort((a, b) => { const x = value(a), y = value(b); if (x === "" || y === "") return (x === "") - (y === ""); return (x > y ? 1 : x < y ? -1 : 0) * way; });
   return el("div", { class: "panel table-wrap" }, el("table", {}, el("thead", {}, el("tr", {}, columns.map(([id, label]) => el("th", { "aria-sort": key === id ? (way > 0 ? "ascending" : "descending") : "none" },
-    el("button", { type: "button", onclick: () => { view.sort = [id, key === id ? -way : ["applied", "updated", "days"].includes(id) ? -1 : 1]; drawTracker(); } }, label))))),
+    el("button", { type: "button", onclick: () => { view.sort = [id, key === id ? -way : ["posted", "applied", "updated", "days"].includes(id) ? -1 : 1]; drawTracker(); } }, label))))),
   el("tbody", {}, list.map((item) => el("tr", { onclick: () => openItem(item.id) },
     el("td", {}, el("span", { class: "with-logo" }, logo(item.company, "small"), item.company)), el("td", {}, el("button", { type: "button", class: "link", onclick: (event) => { event.stopPropagation(); openItem(item.id); } }, item.role || "No title")),
-    el("td", {}, el("span", { class: "tag " + item.status.toLowerCase().replace(" ", "-") }, item.status)), el("td", {}, item.applied ? shortDate(fromDay(item.applied)) : ""),
+    el("td", {}, el("span", { class: "tag " + item.status.toLowerCase().replace(" ", "-") }, item.status)), el("td", {}, postedOn(item).at ? shortDate(postedOn(item).at) : ""), el("td", {}, item.applied ? shortDate(fromDay(item.applied)) : "", speed(item) && el("small", { class: "soft" }, speed(item))),
     el("td", {}, item.nextDate && !DONE.has(item.status) ? el("span", { class: isDue(item) ? "due" : "" }, `${item.next || "Next step"}, ${shortDate(fromDay(item.nextDate))}`) : ""), el("td", {}, daysInStage(item) === null ? "" : plural(daysInStage(item), "day")), el("td", {}, daysAgo(item.updatedAt)))))));
 }
 
@@ -248,7 +268,7 @@ export function openItem(id) {
     const remove = () => { const gone = item; dialog.close(); removeItem(gone.id); toast(saved ? "Unsaved" : "Deleted from your tracker", () => { store(gone); onChange(); drawTracker(); }); };
     const from = isManual(item) ? ["Added manually", siteOf(item) && `link to ${siteOf(item)}`].filter(Boolean).join(", ") : item.id.startsWith("hub-") ? item.source : byHand(item) ? siteOf(item) : item.source && sourceName(item.source);
     dialog.replaceChildren(...[
-      el("header", { class: details?.fit ? "scored" : "" }, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), !fresh && from && el("p", { class: "soft from" }, icon(isManual(item) ? "plus" : "globe"), from)),
+      el("header", { class: details?.fit ? "scored" : "" }, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), !fresh && postedLine(item) && el("p", { class: "soft from" }, icon("clock"), [postedLine(item), speed(item) && `applied ${speed(item)}`].filter(Boolean).join(", ")), !fresh && from && el("p", { class: "soft from" }, icon(isManual(item) ? "plus" : "globe"), from)),
         details?.fit && scoreRing(details.score, details.fit, "small"), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, icon("x"))),
       el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage && !item.skipped), onclick: () => { if (fresh) keep(stageChanges(item, stage)); else item = moveItem(item, stage); draw(); } }, stage))),
       !fresh && el("div", { class: "row-btns" }, link && el("a", { class: "btn" + (item.status === "To apply" ? " primary" : ""), href: link, target: "_blank", rel: "noopener noreferrer" }, icon("external-link"), item.status === "To apply" ? "Apply now" : "Open advert"),
@@ -262,7 +282,7 @@ export function openItem(id) {
         fresh && describe(),
         (fresh || byHand(item)) && [field("company", "Company", { required: true }), field("role", "Role", { required: true })],
         fresh && [field("url", "Advert link", { type: "url", wide: true, placeholder: "https://" }), field("location", "Location"), field("salary", "Salary")],
-        field("next", "Next step", { placeholder: "Follow up, first call, technical round" }), field("nextDate", "Next step date", { type: "date" }), field("applied", "Applied on", { type: "date" }),
+        field("next", "Next step", { placeholder: "Follow up, first call, technical round" }), field("nextDate", "Next step date", { type: "date" }), field("applied", "Applied on", { type: "date" }), postedField(),
         !fresh && field("salary", "Salary"), !fresh && field("location", "Location"), field("recruiter", "Contact"), !fresh && field("url", "Advert link", { type: "url", wide: true }),
         field("notes", "Notes", { rows: fresh ? 3 : 5, wide: true, placeholder: "What they asked, who you spoke to, how it went" }, "textarea"),
         byHand(item) && manualSwitch(),
@@ -274,6 +294,10 @@ export function openItem(id) {
       text && !writing && el("details", { class: "advert", open: item.status !== "Rejected" && text.length < 12000 }, el("summary", {}, byHand(item) ? "Job description" : "Saved advert"), advertOf(item, draw)),
       !fresh && el("footer", {}, note, !saved && button("Delete", "trash-2", remove))].filter(Boolean));
 
+    function postedField() {
+      const { at, listed } = postedOn(item), input = el("input", { id: "f-posted", type: "date", max: isoDay(), onchange: () => { keep({ posted: input.value, postedListed: false }); if (!fresh) draw(); } }); input.value = at ? isoDay(at) : "";
+      return el("label", {}, listed ? "Listed on the job board" : "Posted on", input);
+    }
     function manualSwitch() {
       const input = el("input", { type: "checkbox", role: "switch", id: "f-manual", checked: item.manual !== false, onchange: () => { keep({ manual: input.checked }); if (!fresh) draw(); } });
       return el("label", { class: "switch wide" }, input, el("span", {}), "Show that I added this manually");
