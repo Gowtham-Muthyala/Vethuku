@@ -1,4 +1,8 @@
-# Job finder
+# Vethuku
+
+![The Vethuku logo](site/brand/vethuku-icon-180.png)
+
+*Vethuku* means "search" in Telugu.
 
 Checks company career systems and open job feeds six times a day, keeps recent Python roles in the UK, Ireland, Germany, the Netherlands and Japan, and publishes them as a website on GitHub Pages. Each job has the company logo, full advert, location, posting date, a fit score, visa wording and an Apply button. A built-in tracker follows each application from To apply to Offer.
 
@@ -19,7 +23,7 @@ Checks company career systems and open job feeds six times a day, keeps recent P
    ```bash
    git init -b main
    git add .
-   git commit -m "Add job finder"
+   git commit -m "Add Vethuku"
    git remote add origin https://github.com/YOUR-USERNAME/Vethuku.git
    git push -u origin main
    ```

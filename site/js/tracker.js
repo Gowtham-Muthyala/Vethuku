@@ -101,7 +101,7 @@ export async function importData(text) {
   return { read: incoming.length, added: wanted.length };
 }
 export function exportBackup() {
-  download(`job-finder-backup-${isoDay()}.json`, JSON.stringify({ jobfinderBackup: 2, items: allItems(), skipped: settings.read("skipped", {}) }));
+  download(`vethuku-backup-${isoDay()}.json`, JSON.stringify({ jobfinderBackup: 2, items: allItems(), skipped: settings.read("skipped", {}) }));
   settings.write("backup", Date.now());
 }
 export function exportCsv() {
@@ -113,7 +113,7 @@ export function exportCsv() {
 export function exportHub() {
   const jobs = allItems().filter((item) => item.status === "To apply" && !item.id.startsWith("hub-"));
   if (!jobs.length) return toast("There are no new To apply jobs to send.");
-  download(`found_jobs_${isoDay()}.json`, JSON.stringify(jobs.map((i) => ({ company: i.company, role: i.role, location: i.location, url: i.url, source: i.source ? sourceName(i.source) : "Job finder", dateFound: isoDay(new Date(i.createdAt)), jd: advertText(i) })), null, 1));
+  download(`found_jobs_${isoDay()}.json`, JSON.stringify(jobs.map((i) => ({ company: i.company, role: i.role, location: i.location, url: i.url, source: i.source ? sourceName(i.source) : "Vethuku", dateFound: isoDay(new Date(i.createdAt)), jd: advertText(i) })), null, 1));
 }
 const advertText = (item) => item.jdText ? plainText(tidyText(item.jdText).innerHTML) : advertAsText(item.jd || "");
 

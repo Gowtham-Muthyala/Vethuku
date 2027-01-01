@@ -69,7 +69,7 @@ def send(subject, text, html=None):
     if not password:
         raise AlertError("The ALERT_APP_PASSWORD secret is missing. The README explains how to add it")
     message = EmailMessage()
-    message["Subject"], message["From"], message["To"] = subject, f"Job finder <{sender}>", to
+    message["Subject"], message["From"], message["To"] = subject, f"Vethuku <{sender}>", to
     message.set_content(text)
     if html:
         message.add_alternative(html, subtype="html")
@@ -85,7 +85,7 @@ def send(subject, text, html=None):
 
 def welcome():
     """Sent once, when alerts start. It proves the set-up works."""
-    send("Job finder alerts are on", "From now on, you get an email when a check finds a new strong match.\n\n"
+    send("Vethuku alerts are on", "From now on, you get an email when a check finds a new strong match.\n\n"
          "Each job is emailed once. Checks that find nothing new send nothing.")
 
 

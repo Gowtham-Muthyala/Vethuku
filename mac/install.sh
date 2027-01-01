@@ -27,10 +27,10 @@ main() {
   git fetch -q origin main && git reset -q --hard origin/main
   if ! grep -q -- --check-code collector/pipeline.py 2>/dev/null || [ ! -f mac/check.sh ]; then
     echo "GitHub still has the older code. Push your latest changes first, then run this again:"
-    echo "  git add . && git commit -m 'Update job finder' && git pull --rebase origin main && git push"
+    echo "  git add . && git commit -m 'Update Vethuku' && git pull --rebase origin main && git push"
     exit 1
   fi
-  git config user.name "Job finder"
+  git config user.name "Vethuku"
   git config user.email "job-finder@users.noreply.github.com"
   [ -x .venv/bin/python ] || python3 -m venv .venv
   .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt

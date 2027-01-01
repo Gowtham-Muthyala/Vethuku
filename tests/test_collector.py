@@ -329,6 +329,23 @@ class Pipeline(unittest.TestCase):
             for private in ("Python Engineer", "Acme", EMAIL, "secret detail"):
                 self.assertNotIn(private, shown)
 
+    def test_fit_is_about_the_work_and_not_the_benefits(self):
+        python = "We build Python services with SQL. You write Python every day and review Python code. "
+        label = "Insurance or actuarial"
+        perks = "Comprehensive benefits including health insurance, dental, enhanced maternity leave and pension where applicable."
+        self.assertNotIn(label, assess("Software Engineer", python + perks)["good"])
+        for work in ("You build our life insurance pricing platform.", "Model annuity and pension risk for a large insurer."):
+            self.assertIn(label, assess("Software Engineer", python + work + " " * 400 + perks)["good"])
+
+    def test_embedded_jobs_are_a_poor_fit(self):
+        advert = ("Bring up software on NVIDIA Drive and Qualcomm SoCs. Strong C/C++, Bash, and Python. Yocto, bootloaders, device trees, QNX and Adaptive AUTOSAR. "
+                  "CAN, Ethernet, SPI, I2C. HIL and CI/CD automation. Docker. Visa sponsorship provided.")
+        result = assess("Application Software Engineer", advert)
+        self.assertEqual(result["fit"], "stretch")
+        self.assertIn("Embedded or vehicle hardware work", result["watch"])
+        finance = assess("Python Engineer", "Python and pandas pricing services for autonomous vehicle insurance. Visa sponsorship provided.")
+        self.assertNotIn("Embedded or vehicle hardware work", finance["watch"])
+
     def test_job_board_dates_come_from_the_employer(self):
         listed = parse_date("2026-12-31T21:32:43+00:00")
         advert = lambda company, title, place="Amsterdam": {"company": company, "title": title, "places": [place], "posted": listed, "apply": "https://board/1"}

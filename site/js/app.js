@@ -75,7 +75,7 @@ async function start() {
   setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(location.hash === "#tracker" ? "tracker" : "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
   if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
   const fresh = newCount(), updated = new Date(meta.updated);
-  $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Job finder` : "Job finder";
+  $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Vethuku` : "Vethuku";
   $("checked").textContent = `Checked ${ago(updated)}`; $("source-alert").hidden = meta.sources.every((s) => s.ok);
   if (Date.now() - updated > DAY) toast("Jobs haven’t been checked for over a day. Look at GitHub Actions.");
   if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; $("alerts-change").href = `https://github.com/${meta.repository}/actions/workflows/alerts.yml`; }

@@ -8,8 +8,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#edf0f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1322" media="(prefers-color-scheme: dark)">
-<title>Sign in</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231f4bff'/%3E%3Ccircle cx='14' cy='14' r='6' fill='none' stroke='%23fff' stroke-width='3.5'/%3E%3Cpath d='M19 19l6 6' stroke='%23ffc93c' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Vethuku</title>
+<link rel="icon" type="image/svg+xml" href="brand/vethuku-icon.svg">
+<link rel="apple-touch-icon" href="brand/vethuku-icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Vethuku">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-page="jobs">
@@ -45,8 +47,8 @@
 
 <section id="signin" class="signin" aria-labelledby="signin-title" hidden>
   <form id="signin-form">
-    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><circle cx="14" cy="14" r="6"/><path d="M19 19l6 6"/></svg>
-    <h1 id="signin-title">Sign in</h1>
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="beam1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffdc6b"/><stop offset=".45" stop-color="#ffcf47"/><stop offset="1" stop-color="#ffcf47" stop-opacity=".3"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="#2a1f5e"/><path d="M27.5 44 9.5 11.5h45L36.5 44z" fill="url(#beam1)"/><rect x="24.5" y="42.5" width="15" height="11.5" rx="3.5" fill="#fff"/></svg>
+    <h1 id="signin-title">Sign in to Vethuku</h1>
     <p class="soft">This is a private page.</p>
     <label>Email<input id="signin-email" type="email" autocomplete="username" required></label>
     <label>Security code<span class="reveal"><input id="signin-code" type="password" autocomplete="current-password" required><button id="signin-show" type="button" aria-pressed="false">Show</button></span></label>
@@ -57,7 +59,7 @@
 </section>
 
 <aside class="side" data-private hidden>
-  <p class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><circle cx="14" cy="14" r="6"/><path d="M19 19l6 6"/></svg><span>Job finder</span></p>
+  <p class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="beam2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffdc6b"/><stop offset=".45" stop-color="#ffcf47"/><stop offset="1" stop-color="#ffcf47" stop-opacity=".3"/></linearGradient></defs><rect width="64" height="64" rx="17" fill="#2a1f5e"/><path d="M27.5 44 9.5 11.5h45L36.5 44z" fill="url(#beam2)"/><rect x="24.5" y="42.5" width="15" height="11.5" rx="3.5" fill="#fff"/></svg><span>vethuku</span></p>
   <nav class="nav" aria-label="Pages">
     <button type="button" data-go="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase-business"/></svg><span>Jobs</span><b id="nav-jobs"></b></button>
     <button type="button" data-go="tracker"><svg class="i" aria-hidden="true"><use href="#i-columns-3"/></svg><span>Tracker</span><b id="nav-tracker"></b></button>

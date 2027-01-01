@@ -46,8 +46,10 @@ a { color: var(--link); } .soft { color: var(--soft); }
 
 /* ---- Side bar ---- */
 .side { display: flex; flex-direction: column; gap: 1.5rem; padding: 1.25rem .9rem; min-height: 0; overflow-y: auto; }
+@font-face { font-family: "Outfit"; src: url(fonts/outfit-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+.brand span { font: 700 1.45rem/1 "Outfit", sans-serif; letter-spacing: -.03em; }
 .brand { display: flex; align-items: center; gap: .65rem; padding: 0 .5rem; font-weight: 700; font-size: 1.15rem; letter-spacing: -.01em; }
-.mark { width: 2rem; height: 2rem; } .mark rect { fill: #1f4bff; } .mark circle { fill: none; stroke: #fff; stroke-width: 3.5; } .mark path { stroke: #ffc93c; stroke-width: 4; stroke-linecap: round; }
+.mark { width: 2rem; height: 2rem; }
 .nav { display: grid; gap: .2rem; }
 .nav button, .side-foot button { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 2.75rem; padding: 0 .75rem; border-radius: 10px; font-weight: 500; text-align: left; }
 .nav button:hover, .side-foot button:hover { background: color-mix(in srgb, var(--panel) 60%, transparent); }
