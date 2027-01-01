@@ -5,7 +5,7 @@ export const $ = (id) => document.getElementById(id);
 export const FIT = { strong: "Strong fit", good: "Good fit", stretch: "Stretch" };
 
 // ---- 1.0 Where a job came from ---------------------------------------------
-const HOSTED = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters" };
+const HOSTED = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", smartrecruiters: "SmartRecruiters", workable: "Workable" };
 const BOARDS = { arbeitnow: "Arbeitnow", reed: "Reed", adzuna: "Adzuna" };
 export const isBoard = (source) => source in BOARDS;
 export const sourceName = (source) => BOARDS[source] || (HOSTED[source] ? `Company site (${HOSTED[source]})` : "Company site");
@@ -40,7 +40,8 @@ export const shortDate = (date) => date.toLocaleDateString("en-GB", { day: "nume
 export function ago(date) {
   const minutes = Math.max(0, (Date.now() - date) / 6e4);
   if (minutes < 60) return minutes < 2 ? "just now" : `${Math.round(minutes)} minutes ago`;
-  return minutes < 1440 ? plural(Math.round(minutes / 60), "hour") + " ago" : plural(Math.round(minutes / 1440), "day") + " ago";
+  if (minutes < 1440) return plural(Math.round(minutes / 60), "hour") + " ago";
+  return minutes < 86400 ? plural(Math.round(minutes / 1440), "day") + " ago" : plural(Math.round(minutes / 43800), "month") + " ago";
 }
 export function daysAgo(date) {
   const days = Math.round((startOfToday() - new Date(date).setHours(0, 0, 0, 0)) / DAY);

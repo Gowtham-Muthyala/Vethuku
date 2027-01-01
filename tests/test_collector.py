@@ -1,4 +1,5 @@
 """Runs without internet: every reader is fed replies shaped like the real ones."""
+import ssl
 import tempfile
 import unittest
 import urllib.error
@@ -9,13 +10,14 @@ from unittest import mock
 from collector import net, pipeline, sources
 from collector.clean import clean_html, to_text
 from collector.lock import LockError, credentials, seal, unseal
-from collector.logos import collect_logos, image_type
+from collector.logos import _own_domain, advert_domains, collect_logos, image_type
 from collector.net import FetchError
 from collector.places import countries_in
 from collector.scoring import assess, local_language, title_matches, visa_status
 
 NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
-OPTIONS = sources.make_options({"max_age_days": 30, "workday_limit": 600}, NOW)
+SETTINGS = {"company_age_days": 180, "job_board_age_days": 30, "max_jobs": 10, "workday_limit": 600, "parallel_sources": 2}
+OPTIONS = sources.make_options(SETTINGS, NOW)
 JD = "<p>Build pricing engines in Python with FastAPI, pandas and SQL. Python services on AWS. We offer visa sponsorship.</p>"
 
 
@@ -102,8 +104,8 @@ class Readers(unittest.TestCase):
     def test_greenhouse(self):
         row = lambda i, title, place, age: {"id": i, "title": title, "location": {"name": place}, "first_published": day(age), "content": JD.replace("<", "&lt;"), "absolute_url": f"https://x.io/{i}"}
         jobs = self.read({"name": "A", "system": "greenhouse", "id": "a"}, [("boards-api", {"jobs": [
-            row(1, "Python Engineer", "London", 2), row(2, "Python Engineer", "New York", 2), row(3, "Python Engineer", "London", 90), row(4, "Chef", "London", 1)]})])
-        self.assertEqual([j["ref"] for j in jobs], ["1"])
+            row(1, "Python Engineer", "London", 2), row(2, "Python Engineer", "New York", 2), row(3, "Python Engineer", "London", 200), row(4, "Chef", "London", 1), row(5, "Python Developer", "London", 100)]})])
+        self.assertEqual([j["ref"] for j in jobs], ["1", "5"])
         self.assertIn("<p>Build", jobs[0]["jd"])
 
     def test_lever_and_ashby(self):
@@ -123,8 +125,8 @@ class Readers(unittest.TestCase):
         info = lambda path, place, code: {"jobPostingInfo": {"title": "Python Developer", "location": place, "additionalLocations": ["Dublin, Ireland"] if path == "P_3" else [], "startDate": "2026-12-30", "jobReqId": path,
             "jobDescription": JD, "externalUrl": f"https://b.wd3.myworkdayjobs.com/S{path}", "jobRequisitionLocation": {"country": {"alpha2Code": code}}}}
         jobs = self.read({"name": "B", "system": "workday", "host": "b.wd3.myworkdayjobs.com", "site": "S"}, [
-            ("P_1", info("P_1", "Glasgow Campus", "GB")), ("P_3", info("P_3", "Pune", "IN")), ("/jobs", {"total": 4, "jobPostings": rows})])
-        self.assertEqual([(j["ref"], j["countries"]) for j in jobs], [("P_1", ["GB"]), ("P_3", ["IE"])])
+            ("P_1", info("P_1", "Glasgow Campus", "GB")), ("P_3", info("P_3", "Pune", "IN")), ("P_4", info("P_4", "London", "GB")), ("/jobs", {"total": 4, "jobPostings": rows})])
+        self.assertEqual([(j["ref"], j["countries"]) for j in jobs], [("P_1", ["GB"]), ("P_3", ["IE"]), ("P_4", ["GB"])])
 
     def test_oracle(self):
         rows = [{"Id": "210000001", "Title": "Lead Software Engineer - Python", "PostedDate": "2026-12-30", "PrimaryLocation": "GLASGOW, United Kingdom", "PrimaryLocationCountry": "GB", "secondaryLocations": []},
@@ -139,6 +141,9 @@ class Readers(unittest.TestCase):
         jobs = self.read({"name": "G", "system": "smartrecruiters", "id": "G"}, [("/postings/77", {"postingUrl": "https://jobs.smartrecruiters.com/G/77?x=1", "jobAd": {"sections": {"jobDescription": {"title": "Job", "text": JD}}}}),
             ("/postings", {"totalFound": 1, "content": [row]})])
         self.assertEqual((jobs[0]["url"], jobs[0]["workplace"]), ("https://jobs.smartrecruiters.com/G/77", "Hybrid"))
+        work = self.read({"name": "W", "system": "workable", "id": "w"}, [("workable", {"jobs": [{"title": "Python Engineer", "shortcode": "AB12", "published_on": "2026-12-20", "url": "https://apply.workable.com/j/AB12",
+            "locations": [{"country": "United Kingdom", "city": "London"}], "description": JD}]})])
+        self.assertEqual((work[0]["ref"], work[0]["location"]), ("AB12", "London, United Kingdom"))
         feed = lambda url, options: {"data": [{"slug": "a", "company_name": "Acme", "title": "Python Developer", "location": "Berlin", "created_at": NOW.timestamp(), "description": JD, "url": "https://www.arbeitnow.com/a"}] if options["params"]["page"] == 1 else []}
         self.assertEqual(self.read({"name": "Arbeitnow", "system": "arbeitnow"}, [("arbeitnow", feed)])[0]["company"], "Acme")
 
@@ -177,6 +182,19 @@ class Pacing(unittest.TestCase):
             self.assertEqual(calls.call_count, 2)
 
 
+class Certificates(unittest.TestCase):
+    def test_checks_stay_on_everywhere(self):
+        for system in ("linux", "darwin"):
+            net.trusted.cache_clear()
+            with mock.patch.object(net.sys, "platform", system):
+                context = net.trusted()
+            self.assertEqual((context.verify_mode, context.check_hostname), (ssl.CERT_REQUIRED, True))
+        with mock.patch.object(net.sys, "platform", "darwin"), mock.patch.dict("sys.modules", {"truststore": None}):
+            net.trusted.cache_clear()
+            self.assertTrue(net.trusted().get_ca_certs())
+        net.trusted.cache_clear()
+
+
 class Logos(unittest.TestCase):
     def test_only_real_images_of_a_usable_size(self):
         png = lambda size: b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + size.to_bytes(4, "big") * 2 + b"\0" * 9
@@ -189,6 +207,49 @@ class Logos(unittest.TestCase):
                 mock.patch("collector.logos.urllib.request.urlopen", side_effect=TimeoutError):
             (Path(folder) / "acme-com.png").write_bytes(b"x")
             self.assertEqual(collect_logos({"Acme": "acme.com", "Other": "other.com"}, folder), {"Acme": "acme-com.png"})
+
+
+    def test_website_is_taken_from_the_advert_only_when_it_fits_the_name(self):
+        seen = advert_domains('<a href="https://www.acme-labs.com/jobs">x</a> mail@partner.de https://jobs.lever.co/acme https://linkedin.com/acme')
+        self.assertEqual(seen, ["acme-labs.com", "partner.de"])
+        self.assertEqual(_own_domain("Acme Labs GmbH", seen), "acme-labs.com")
+        self.assertIsNone(_own_domain("Other GmbH", seen))
+        self.assertEqual(_own_domain("Foo Bar Ltd", ["careers.foobar.co.uk"]), "foobar.co.uk")
+
+
+class MacCheck(unittest.TestCase):
+    """Workday is read on the Mac, handed over as a locked file, then merged on GitHub."""
+
+    def test_hand_over(self):
+        info = {"jobPostingInfo": {"title": "Python Developer", "location": "London", "startDate": "2026-12-30", "jobReqId": "R1", "jobDescription": JD, "externalUrl": "https://b.wd3.myworkdayjobs.com/S/R1"}}
+        listing = {"total": 1, "jobPostings": [{"title": "Python Developer", "externalPath": "/job/London/R1", "locationsText": "London", "postedOn": "Posted Today"}]}
+        board = {"jobs": [{"id": 1, "title": "Python Engineer", "location": {"name": "London"}, "first_published": day(1), "content": JD, "absolute_url": "https://x.io/1"}]}
+        everything = fake([("/job/London/R1", info), ("myworkdayjobs", listing), ("/a/", board)])
+        no_workday = fake([("/a/", board)])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pipeline.write_json(root / "config/settings.json", SETTINGS)
+            pipeline.write_json(root / "config/companies.json", [{"name": "A", "system": "greenhouse", "id": "a"}, {"name": "B", "system": "workday", "host": "b.wd3.myworkdayjobs.com", "site": "S"}])
+            read = lambda: unseal((root / "site/data/jobs.bin").read_bytes(), EMAIL, CODE)
+            secrets = {"SITE_EMAIL": EMAIL, "SITE_CODE": CODE, "GITHUB_ACTIONS": "true"}
+            def run(when, routes, *arguments, **changes):
+                with mock.patch.object(pipeline, "ROOT", root), mock.patch("builtins.print"), mock.patch.object(sources, "fetch_json", routes), \
+                        mock.patch.dict("os.environ", {**secrets, **changes}):
+                    return pipeline.main(when, arguments)
+            problem = lambda: next(s for s in read()["sources"] if s["name"] == "B").get("problem", "")
+            self.assertEqual(run(NOW, no_workday), 0)
+            self.assertIn("Waiting for the first check", problem())
+            self.assertEqual(run(NOW, everything, "--for-site"), 0)
+            self.assertNotIn(b"Python", (root / "state/extra.bin").read_bytes())
+            self.assertEqual(run(NOW + timedelta(hours=1), no_workday), 0)
+            self.assertEqual(sorted(j["company"] for j in read()["jobs"]), ["A", "B"])
+            self.assertNotIn("websites", read()["jobs"][0])
+            self.assertEqual(run(NOW + timedelta(hours=2), no_workday, "--for-site"), 1)
+            self.assertEqual(run(NOW + timedelta(days=3), no_workday), 0)
+            self.assertIn("3 days ago", problem())
+            self.assertEqual(run(NOW + timedelta(days=8), no_workday), 0)
+            self.assertEqual([j["company"] for j in read()["jobs"]], ["A"])
+            self.assertEqual(run(NOW, no_workday, SITE_CODE="another-Long-Code-99"), 0)
 
 
 class Pipeline(unittest.TestCase):
@@ -208,7 +269,7 @@ class Pipeline(unittest.TestCase):
     def test_full_run_keeps_old_jobs_when_a_source_fails(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            pipeline.write_json(root / "config/settings.json", {"max_age_days": 30, "max_jobs": 10, "workday_limit": 20, "parallel_sources": 2})
+            pipeline.write_json(root / "config/settings.json", SETTINGS)
             pipeline.write_json(root / "config/companies.json", [{"name": "A", "system": "greenhouse", "id": "a"}, {"name": "B", "system": "greenhouse", "id": "b"}])
             board = lambda i: {"jobs": [{"id": i, "title": f"Python Engineer {i}", "location": {"name": "London"}, "first_published": day(1), "content": JD, "absolute_url": f"https://x.io/{i}"}]}
             read = lambda: unseal((root / "site/data/jobs.bin").read_bytes(), EMAIL, CODE)

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["state/**", "**.md"]
+    paths-ignore: ["state/seen.json", "**.md"]
 
 permissions:
   contents: write # saves state/seen.json
@@ -36,6 +36,14 @@ jobs:
       - name: Read Pages settings
         id: pages
         uses: actions/configure-pages@v5
+      - name: Keep logos between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            site/logos
+            .cache
+          key: logos-${{ github.run_id }}
+          restore-keys: logos-
       - name: Collect jobs
         env:
           PREVIOUS_DATA_URL: ${{ steps.pages.outputs.base_url }}/data/jobs.bin

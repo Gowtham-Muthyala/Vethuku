@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import base64
+import functools
 import json
+import ssl
+import sys
 import threading
 import time
 import urllib.error
@@ -52,10 +55,23 @@ class FetchError(RuntimeError):
     """A source could not be read after every retry."""
 
 
+@functools.lru_cache(maxsize=1)
+def trusted():
+    """Certificate checks stay on. Python on a Mac often has no certificates of its own, so use the Mac's, or certifi's."""
+    if sys.platform != "darwin":
+        return ssl.create_default_context()
+    try:
+        import truststore
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:  # Python 3.9
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+
+
 def fetch_bytes(url, timeout=40):
     """GET a small binary file, such as the site's own locked data."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout) as response:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}), timeout=timeout, context=trusted()) as response:
             return response.read(50_000_000)
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
         raise FetchError(str(getattr(error, "code", "") or getattr(error, "reason", error))) from None
@@ -83,7 +99,7 @@ def fetch_json(url, *, body=None, params=None, basic_auth=None, timeout=40, atte
             started = pace.wait()
         try:
             request = urllib.request.Request(url, data=data, headers=headers)
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urllib.request.urlopen(request, timeout=timeout, context=trusted()) as response:
                 reply = json.loads(response.read().decode("utf-8", "replace"))
             if pace:
                 pace.refusals = 0

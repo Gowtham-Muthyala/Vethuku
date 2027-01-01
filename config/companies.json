@@ -17,6 +17,9 @@
   {"name": "T. Rowe Price", "system": "workday", "host": "troweprice.wd5.myworkdayjobs.com", "site": "TRowePriceInternational"},
   {"name": "Hargreaves Lansdown", "system": "workday", "host": "hargreaveslansdown.wd3.myworkdayjobs.com", "site": "HargreavesLansdown"},
   {"name": "Cboe", "system": "workday", "host": "cboe.wd1.myworkdayjobs.com", "site": "External_Career_CBOE"},
+  {"name": "M&G", "system": "workday", "host": "mgpru.wd3.myworkdayjobs.com", "site": "mandgprudential"},
+  {"name": "Bank of America", "system": "workday", "host": "ghr.wd1.myworkdayjobs.com", "site": "Lateral-EMEA"},
+  {"name": "Bank of America (Asia)", "system": "workday", "host": "ghr.wd1.myworkdayjobs.com", "site": "Lateral-APAC"},
   {"name": "Man Group", "system": "greenhouse", "id": "mangroup"},
   {"name": "Monzo", "system": "greenhouse", "id": "monzo"},
   {"name": "Wise", "system": "greenhouse", "id": "wise"},
@@ -157,5 +160,8 @@
   {"name": "Canva", "system": "smartrecruiters", "id": "Canva"},
   {"name": "Arbeitnow", "system": "arbeitnow"},
   {"name": "Reed", "system": "reed"},
-  {"name": "Adzuna", "system": "adzuna"}
+  {"name": "Adzuna", "system": "adzuna"},
+  {"name": "Starling Bank", "system": "workable", "id": "starling-bank"},
+  {"name": "SmartNews", "system": "workable", "id": "smartnews"},
+  {"name": "Hugging Face", "system": "workable", "id": "huggingface"}
 ]

@@ -41,12 +41,13 @@ def details(items, load, workers=6):
     def safe(item):
         try:
             return load(item)
-        except (FetchError, KeyError, TypeError, IndexError):
+        except (FetchError, KeyError, TypeError, IndexError) as error:
+            failures.append(error)
             return None
-    items = list(items)
+    items, failures = list(items), []
     with ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(safe, items))
-    if items and not any(results):
+    if failures and len(failures) == len(items):
         raise FetchError("found adverts but could not open any of them")
     return [job for job in results if job]
 
@@ -124,6 +125,8 @@ def workday(company, options):
 
     def load(path):
         info = fetch_json(base + path)["jobPostingInfo"]
+        if not recent(parse_date(info.get("startDate")), options):
+            return None
         places = [info.get("location") or ""] + (info.get("additionalLocations") or [])
         country = (((info.get("jobRequisitionLocation") or {}).get("country") or {}).get("alpha2Code") or "")
         codes = set(countries_in(*places, (info.get("country") or {}).get("descriptor") or "", country))
@@ -140,7 +143,9 @@ def _posted_recently(label, options):
     match = re.search(r"(\d+)(\+?) Days", label or "", re.I)
     if not match:
         return True
-    return not match.group(2) and int(match.group(1)) <= options["max_age_days"]
+    if match.group(2):  # "30+" hides the real date, which the full advert gives
+        return options["max_age_days"] > 30
+    return int(match.group(1)) <= options["max_age_days"]
 
 
 # ---- 5e. Oracle Recruiting (JPMorganChase) ---------------------------------
@@ -205,6 +210,17 @@ def smartrecruiters(company, options):
                 "workplace": "Remote" if place.get("remote") else "Hybrid" if place.get("hybrid") else ""}
 
     yield from details(found, load)
+
+
+# ---- 5f-2. Workable --------------------------------------------------------
+def workable(company, options):
+    for job in fetch_json(f"https://apply.workable.com/api/v1/widget/accounts/{company['id']}?details=true", timeout=90)["jobs"]:
+        spots = job.get("locations") or [{"city": job.get("city"), "country": job.get("country")}]
+        places = [", ".join(x for x in (spot.get("city"), spot.get("country")) if x) for spot in spots]
+        posted = parse_date(job.get("published_on") or job.get("created_at"))
+        if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
+            yield {"ref": job["shortcode"], "title": job["title"], "places": places, "posted": posted, "html": job.get("description"),
+                   "url": job["url"], "apply": job["url"], "workplace": "Remote" if job.get("telecommuting") else ""}
 
 
 # ---- 5g. Arbeitnow (open feed, mostly Germany) ------------------------------
@@ -273,10 +289,11 @@ def adzuna(company, options):
 
 
 READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": workday, "oracle": oracle,
-           "smartrecruiters": smartrecruiters, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
+           "smartrecruiters": smartrecruiters, "workable": workable, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
 NEEDS_KEYS = {"reed": ["REED_API_KEY"], "adzuna": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]}
 
 
-def make_options(settings, now):
-    return {"cutoff": now - timedelta(days=settings["max_age_days"]), "max_age_days": settings["max_age_days"],
-            "workday_limit": settings["workday_limit"]}
+def make_options(settings, now, open_feed=False):
+    """A company's own site lists only open jobs, so older ones still count. Job boards go stale sooner."""
+    days = settings["job_board_age_days" if open_feed else "company_age_days"]
+    return {"cutoff": now - timedelta(days=days), "max_age_days": days, "workday_limit": settings["workday_limit"]}

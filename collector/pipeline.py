@@ -1,6 +1,7 @@
 """Part 6: read every source, keep relevant recent adverts, write the site's data file."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from .clean import clean_html, to_text
 from .lock import LockError, credentials, seal, unseal
-from .logos import collect_logos
+from .logos import advert_domains, collect_logos
 from .net import FetchError, fetch_bytes
 from .places import countries_in
 from .scoring import assess
@@ -42,7 +43,8 @@ def write_json(path, value, **style):
 
 
 def source_key(company):
-    return f"{company['system']}:{company.get('id') or company.get('host') or company['name']}"
+    parts = [company["system"], company.get("id") or company.get("host") or company["name"], company.get("site")]
+    return ":".join(part for part in parts if part)
 
 
 def web_link(value):
@@ -76,7 +78,7 @@ def build_job(raw, company, seen, now):
         "url": link, "apply": web_link(raw.get("apply")) or link, "salary": (raw.get("salary") or "")[:120],
         "workplace": (raw.get("workplace") or "").replace("OnSite", "On-site").replace("onsite", "On-site").replace("_", " ").capitalize()
                      if raw.get("workplace") not in (None, "unspecified") else "",
-        "partial": bool(raw.get("partial")), "jd": html, "source": company["system"], "sourceKey": source_key(company), **result,
+        "partial": bool(raw.get("partial")), "jd": html, "websites": advert_domains(raw.get("html")), "source": company["system"], "sourceKey": source_key(company), **result,
     }
 
 
@@ -122,11 +124,75 @@ def earlier_data(path, email, code):
         return {}
 
 
-def main(now=None):
+def check_all(companies, settings, seen, now):
+    """Read every source in parallel. Returns [(jobs, health)] in the same order."""
+    options = {feed: make_options(settings, now, feed) for feed in (True, False)}
+    with ThreadPoolExecutor(settings["parallel_sources"]) as pool:
+        return list(pool.map(lambda c: run_source(c, options[c["system"] in OPEN_FEEDS], seen, now), companies))
+
+
+def still_wanted(job, settings, now):
+    days = settings["job_board_age_days" if job["source"] in OPEN_FEEDS else "company_age_days"]
+    return parse_date(freshness(job)) >= now - timedelta(days=days)
+
+
+def keep_earlier(results, previous):
+    """When a site is briefly down, keep the adverts it had last time."""
+    merged = []
+    for found, status in results:
+        if not status["ok"]:
+            found = [job for job in previous.get("jobs", []) if job.get("sourceKey") == status["key"]]
+            status["kept"] = len(found)
+        merged.append((found, status))
+        print(f"{'ok  ' if status['ok'] else 'FAIL'} {status['name']:<32} {len(found):>4}  {status.get('problem', '')}")
+    return merged
+
+
+def write_locked(path, value, email, code, site_name):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_bytes(seal(value, email, code, site_name))
+    temporary.replace(path)
+
+
+def from_mac(companies, path, email, code, seen, now):
+    """Workday turns GitHub's shared servers away, so the Mac checks it and leaves a locked file here."""
+    try:
+        extra = unseal(path.read_bytes(), email, code)
+    except OSError:
+        extra, reason = None, "Waiting for the first check on your Mac"
+    except LockError:
+        extra, reason = None, "Your Mac uses a different email or code. Run mac/install.sh again"
+    if extra is None:
+        return [([], {"key": source_key(c), "name": c["name"], "system": c["system"], "ok": False, "jobs": 0, "problem": reason}) for c in companies]
+    age = now - parse_date(extra["checked"])
+    health, results = {status["key"]: status for status in extra["sources"]}, []
+    for company in companies:
+        key = source_key(company)
+        status = dict(health.get(key) or {"key": key, "name": company["name"], "system": company["system"], "ok": False, "jobs": 0, "problem": "Not checked on your Mac yet"})
+        jobs = [job for job in extra["jobs"] if job["sourceKey"] == key] if age < timedelta(days=7) else []
+        for job in jobs:
+            job["firstSeen"] = seen.setdefault(job["id"], job["firstSeen"])
+        if age > timedelta(days=2):
+            status.update(ok=False, problem=f"Last checked on your Mac {age.days} days ago")
+        print(f"{'mac ' if status['ok'] else 'WAIT'} {status['name']:<32} {len(jobs):>4}  {status.get('problem', '')}")
+        results.append((jobs, status))
+    return results
+
+
+def main(now=None, arguments=()):
+    parser = argparse.ArgumentParser(prog="collector", description="Collect recent jobs for the site")
+    parser.add_argument("--for-site", action="store_true", help="check only Workday employers and write state/extra.bin (used by the Mac check)")
+    parser.add_argument("--check-code", action="store_true", help="check that SITE_EMAIL and SITE_CODE open the published site")
+    choice = parser.parse_args(list(arguments))
     now = now or datetime.now(timezone.utc)
     try:
         email, code = credentials()  # checked first: nothing is ever published unlocked
-    except LockError as error:
+        if choice.check_code:
+            unseal(fetch_bytes(os.environ["PREVIOUS_DATA_URL"]), email, code)
+            print("The email and code open the site.")
+            return 0
+    except (LockError, FetchError) as error:
         print(f"Stopped: {error}")
         return 1
     settings = read_json(ROOT / "config/settings.json", {})
@@ -135,44 +201,51 @@ def main(now=None):
         print("config/settings.json or config/companies.json is missing or not valid JSON")
         return 1
     companies = [c for c in companies if all(os.environ.get(k) for k in NEEDS_KEYS.get(c["system"], []))]
-    seen, output = read_json(ROOT / "state/seen.json", {}), ROOT / "site/data/jobs.bin"
-    previous = earlier_data(output, email, code)
+    seen, output, extra = read_json(ROOT / "state/seen.json", {}), ROOT / "site/data/jobs.bin", ROOT / "state/extra.bin"
+    workday = [c for c in companies if c["system"] == "workday"]
 
-    options = make_options(settings, now)
-    with ThreadPoolExecutor(settings["parallel_sources"]) as pool:
-        results = list(pool.map(lambda c: run_source(c, options, seen, now), companies))
+    if choice.for_site:
+        try:
+            previous = unseal(extra.read_bytes(), email, code)
+        except (OSError, LockError):
+            previous = {}
+        results = keep_earlier(check_all(workday, settings, seen, now), previous)
+        if not any(status["ok"] for _, status in results):
+            print("No Workday site answered, so nothing was changed.")
+            return 1
+        jobs = [job for found, _ in results for job in found if still_wanted(job, settings, now)]
+        write_locked(extra, {"checked": now.isoformat(timespec="seconds"), "sources": [status for _, status in results], "jobs": jobs}, email, code, "mac")
+        print(f"\n{len(jobs)} jobs from {sum(status['ok'] for _, status in results)} of {len(results)} Workday employers")
+        return 0
 
-    jobs, health = [], []
-    for found, status in results:
-        if not status["ok"]:  # keep yesterday's adverts when a site is briefly down
-            kept = [job for job in previous.get("jobs", []) if job.get("sourceKey") == status["key"]]
-            status["kept"], found = len(kept), kept
-        jobs += found
-        health.append(status)
-        print(f"{'ok  ' if status['ok'] else 'FAIL'} {status['name']:<32} {len(found):>4}  {status.get('problem', '')}")
-
-    if not any(status["ok"] for status in health):
+    on_github = os.environ.get("GITHUB_ACTIONS") == "true"
+    direct = [c for c in companies if not (on_github and c["system"] == "workday")]
+    results = keep_earlier(check_all(direct, settings, seen, now), earlier_data(output, email, code))
+    if not any(status["ok"] for _, status in results):
         print("Every source failed, so the site was left as it was.")
         return 1
+    if on_github:
+        results += from_mac(workday, extra, email, code, seen, now)
 
-    jobs = remove_duplicates([job for job in jobs if parse_date(freshness(job)) >= options["cutoff"]])
+    jobs, health = [job for found, _ in results for job in found], [status for _, status in results]
+    jobs = remove_duplicates([job for job in jobs if still_wanted(job, settings, now)])
     jobs.sort(key=lambda job: (freshness(job)[:10], job["score"]), reverse=True)
     jobs = jobs[:settings["max_jobs"]]
 
-    keep_from = (now - timedelta(days=120)).isoformat()
+    keep_from = (now - timedelta(days=240)).isoformat()
     live = {job["id"] for job in jobs}
     write_json(ROOT / "state/seen.json", {k: v for k, v in sorted(seen.items()) if k in live or v >= keep_from}, indent=0)
-    data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""),
-            "maxAgeDays": settings["max_age_days"], "logos": collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos"),
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "jobs": jobs}
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_suffix(".tmp")
-    temporary.write_bytes(seal(data, email, code, data["repository"]))
-    temporary.replace(output)
-    working = sum(status["ok"] for status in health)
-    print(f"\n{len(jobs)} jobs from {working} of {len(health)} sources")
+    websites = {}
+    for job in jobs:
+        websites.setdefault(job["company"], []).extend(job.get("websites") or [])
+    logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
+    shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
+    data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "jobs": shown}
+    write_locked(output, data, email, code, data["repository"])
+    print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(arguments=sys.argv[1:]))

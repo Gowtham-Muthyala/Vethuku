@@ -47,12 +47,23 @@ GitHub Pages can't check a password, so the job data is encrypted before it is p
 - **My data > Backup**: the tracker lives in one browser on one device. Download a backup regularly, and use the same file to move to another device.
 - **Copy advert**: copies the title, link and full text, ready to paste into Claude for a fit check and a tailored CV.
 
+## Check the Workday employers from your Mac
+
+Citi, Barclays, Morgan Stanley, Deutsche Bank, LSEG, Lloyds and 14 other entries use Workday, which turns GitHub's shared servers away. Your Mac can check them instead, slowly, at 08:10 and 18:10. It sends an encrypted file to this repository and the site updates itself. If the Mac is asleep at those times, the check runs when it wakes.
+
+```bash
+bash mac/install.sh
+```
+
+It asks for the same email and code as the site and keeps them in the Mac keychain. It works in its own copy at `~/.job-finder`, so it never touches this folder. Past checks are in `~/Library/Logs/job-finder.log`. To remove it, run `bash mac/uninstall.sh`. After changing your email or code, run the install again.
+
 ## Change what it looks for
 
 | To change | Edit |
 | --- | --- |
 | Companies | `config/companies.json` |
-| How many days back, or how many jobs | `config/settings.json` |
+| How many days back, or how many jobs | `config/settings.json` (180 days for company sites, 30 for job boards) |
+| Career sites to check yourself | `config/by_hand.json` |
 | Job titles, fit score, visa and language checks | `collector/scoring.py` |
 | Countries and cities | `collector/places.py` |
 | Logos (company name and website) | `config/logos.json` |
@@ -65,6 +76,7 @@ To add a company, open one of its adverts and look at the address:
 | `greenhouse.io/NAME/` | `{"name": "Shown name", "system": "greenhouse", "id": "NAME"}` |
 | `jobs.lever.co/NAME/` | `{"name": "Shown name", "system": "lever", "id": "NAME"}` |
 | `jobs.ashbyhq.com/NAME/` | `{"name": "Shown name", "system": "ashby", "id": "NAME"}` |
+| `apply.workable.com/NAME/` | `{"name": "Shown name", "system": "workable", "id": "NAME"}` |
 | `jobs.smartrecruiters.com/NAME/` | `{"name": "Shown name", "system": "smartrecruiters", "id": "NAME"}` |
 | `HOST.myworkdayjobs.com/SITE/` | `{"name": "Shown name", "system": "workday", "host": "HOST.myworkdayjobs.com", "site": "SITE"}` |
 

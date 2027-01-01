@@ -3,3 +3,6 @@ __pycache__/
 *.tmp
 .DS_Store
 site/logos/
+.cache/
+.venv/
+.mac-check-copy

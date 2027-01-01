@@ -1,8 +1,8 @@
 /* Part 4: start-up, page switching, dialogs. */
-import { $, DAY, ago, el, plural, setLogos, settings, toast } from "./core.js";
+import { $, DAY, ago, el, icon, logo, plural, setLogos, settings, toast } from "./core.js";
 import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, startTracker } from "./tracker.js";
 import { signIn, signOut } from "./lock.js";
-import { closeJob, drawJobs, jobKeys, newCount, relink, startJobs, visitSummary } from "./jobs.js";
+import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, startJobs, visitSummary } from "./jobs.js";
 
 let meta = { jobs: [], sources: [] };
 
@@ -20,9 +20,17 @@ function drawGoal() {
   $("nav-tracker").textContent = dueCount() || ""; $("nav-tracker").title = dueCount() ? `${plural(dueCount(), "job")} needing action` : "";
 }
 function drawSources() {
-  const failed = meta.sources.filter((s) => !s.ok);
-  $("sources-note").textContent = !meta.sources.length ? "No check has finished yet." : failed.length ? `${meta.sources.length - failed.length} of ${meta.sources.length} sources worked in the last check. Earlier adverts are kept for the rest.` : `All ${meta.sources.length} sources worked in the last check.`;
-  $("sources-list").replaceChildren(el("table", {}, el("tbody", {}, [...failed, ...meta.sources.filter((s) => s.ok)].map((s) => el("tr", {}, el("td", {}, s.name, !s.ok && el("div", { class: "due" }, s.problem)), el("td", {}, s.ok ? String(s.jobs) : "Failed"))))));
+  const open = new Map(); for (const job of meta.jobs) open.set(job.sourceKey, (open.get(job.sourceKey) || 0) + 1);
+  const name = (s) => el("span", { class: "with-logo" }, logo(s.name, "small"), el("span", {}, s.name, s.problem && el("small", {}, s.problem)));
+  const group = (title, note, rows) => rows.length > 0 && el("section", {}, el("h3", {}, `${title} (${rows.length})`), el("p", { class: "soft" }, note), el("ul", { class: "sources" }, rows));
+  const working = meta.sources.filter((s) => s.ok), failed = meta.sources.filter((s) => !s.ok), some = working.filter((s) => open.get(s.key)).sort((x, y) => open.get(y.key) - open.get(x.key));
+  $("sources-note").textContent = !meta.sources.length ? "No check has finished yet." : `${working.length} of ${meta.sources.length} sources answered in the last check.`;
+  $("sources-list").replaceChildren(...[
+    group("Need attention", "These didn’t answer. Any jobs found earlier stay on the site.", failed.map((s) => el("li", {}, name(s), el("span", { class: "due" }, "No answer")))),
+    group("With matching jobs", "Choose one to see all its open jobs.", some.map((s) => el("li", {}, el("button", { type: "button", onclick: () => { $("sources-dialog").close(); go("jobs"); showCompany(s.key); } }, name(s), el("b", {}, String(open.get(s.key))))))),
+    group("Nothing suitable right now", "Checked and working, with no open Python job in your five countries that passes the title filter.", working.filter((s) => !open.get(s.key)).map((s) => el("li", {}, name(s)))),
+    group("Check these yourself", "These career sites aren’t connected, so search them directly.", (meta.byHand || []).map((s) => el("li", {}, el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, name(s), icon("external-link"))))),
+  ].filter(Boolean));
 }
 function drawBackupNote() {
   const last = settings.read("backup", null);

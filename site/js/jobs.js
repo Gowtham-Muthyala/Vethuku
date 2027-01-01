@@ -13,6 +13,7 @@ const isNew = (job) => !state.lastVisit || job.firstSeen > state.lastVisit;
 const wide = () => matchMedia("(min-width: 901px)").matches;
 export function relink() { const match = makeMatcher(); state.skipped = settings.read("skipped", {}); for (const job of state.jobs) job.link = match(job); }
 function matches(job, country = state.country) {
+  if (state.company && job.sourceKey !== state.company) return false;
   if (job.link.same || Boolean(state.skipped[job.id]) !== $("skipped").checked) return false;
   if (country !== "all" && !job.countries.includes(country)) return false;
   if (Date.now() - when(job) > Number($("age").value) * DAY) return false;
@@ -35,6 +36,7 @@ export const newCount = () => state.jobs.filter((job) => isNew(job) && matches(j
 function groupName(job) {
   if ($("sort").value === "fit") return FIT[job.fit];
   const date = when(job), today = startOfToday();
+  if (date < today - 30 * DAY) return date.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   return date >= today ? "Today" : date >= today - DAY ? "Yesterday" : date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 }
 
@@ -43,6 +45,8 @@ export function drawJobs() {
   const jobs = visible(), total = (code) => state.jobs.filter((job) => matches(job, code)).length;
   if (!jobs.some((job) => job.id === state.open)) { state.open = wide() && jobs[0] ? jobs[0].id : null; state.asking = null; }
   $("nav-jobs").textContent = total("all") || "";
+  $("one-company").hidden = !state.company;
+  if (state.company) $("one-company").replaceChildren(`Only ${state.jobs.find((job) => job.sourceKey === state.company)?.company || "one company"}`, icon("x"));
   $("countries").replaceChildren(...["all", ...Object.keys(COUNTRIES)].map((code) => el("button", { type: "button", "aria-pressed": String(state.country === code), onclick: () => { state.country = code; restart(); } },
     code === "all" ? "All" : COUNTRIES[code], el("b", {}, String(total(code))))));
   const nodes = []; let group;
@@ -62,7 +66,12 @@ function nothing() {
   if (!state.jobs.length) return emptyBox("No jobs collected yet", "The first automatic check fills this page. Choose Check now to start one, then refresh in a few minutes.");
   if ($("skipped").checked) return emptyBox("Nothing skipped here", "Jobs you skip wait here in case you change your mind.");
   return emptyBox("You’re all caught up", "No more jobs match these filters. Widen them, or come back after the next check.", button("Show everything", null, () => {
-    $("search").value = ""; $("age").value = "30"; $("fit").value = "all"; $("visa").value = "all"; $("from").value = "all"; $("english").checked = false; state.country = "all"; restart(); }));
+    $("search").value = ""; $("age").value = "999"; $("fit").value = "all"; $("visa").value = "all"; $("from").value = "all"; $("english").checked = false; state.country = "all"; state.company = null; restart(); }));
+}
+/** Used by the Sources list: every open job of one company, whatever the other filters were. */
+export function showCompany(key) {
+  Object.assign($("age"), { value: "999" }); $("fit").value = "all"; $("visa").value = "all"; $("from").value = "all"; $("english").checked = false; $("skipped").checked = false; $("search").value = "";
+  state.country = "all"; state.company = key; restart();
 }
 function restart() { state.shown = PAGE; drawJobs(); $("list").scrollTop = 0; }
 
@@ -120,6 +129,7 @@ export function startJobs(jobs) {
   for (const id of [...SELECTS, "english", "skipped"]) $(id).addEventListener("change", restart);
   let typing; $("search").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(restart, 150); });
   $("filter-toggle").addEventListener("click", () => { const open = $("filters").classList.toggle("open"); $("filter-toggle").setAttribute("aria-expanded", String(open)); });
+  $("one-company").addEventListener("click", () => { state.company = null; restart(); });
   relink();
 }
 export function jobKeys(event) {
