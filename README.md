@@ -30,7 +30,7 @@ Checks company career systems and open job feeds six times a day, keeps recent P
 
 5. Open the **Actions** tab and watch "Find jobs and publish". When it finishes, sign in at `https://YOUR-USERNAME.github.io/Vethuku/`.
 
-After that it runs by itself at 05:23, 08:23, 11:23, 14:23, 17:23 and 20:23 UTC. GitHub sometimes starts scheduled runs late. For an extra check, choose **Check now** on the site, then **Run workflow**.
+After that it runs by itself at 05:23, 08:23, 11:23, 14:23, 17:23 and 20:23 UTC. GitHub often starts scheduled runs late or skips them, so it is asked every 20 minutes, and a check runs at the first chance after each planned time. Runs that aren't due stop within seconds. For an extra check, choose **Check now** on the site, then **Run workflow**.
 
 ## How the sign-in works
 

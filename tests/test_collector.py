@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from collector import alerts, dates, net, pipeline, sources
+from collector import alerts, dates, due, net, pipeline, sources
 from collector.clean import clean_html, to_text
 from collector.lock import LockError, credentials, seal, unseal
 from collector.logos import _own_domain, advert_domains, collect_logos, image_type
@@ -378,6 +378,16 @@ class Pipeline(unittest.TestCase):
                     self.assertNotIn(secret.encode(), path.read_bytes())
         with mock.patch.dict("os.environ", {"SYNC_TOKEN": "", "GITHUB_REPOSITORY": "me/app"}):
             self.assertIsNone(pipeline.sync_setup())
+
+    def test_a_check_runs_once_for_each_planned_time(self):
+        at = lambda text: datetime.fromisoformat(f"2027-01-01T{text}:00+00:00")
+        self.assertTrue(due.is_due("2027-01-01T03:59:56Z", at("05:43")))  # the 05:23 start was missed
+        self.assertTrue(due.is_due("2027-01-01T03:59:56Z", at("09:29")))
+        self.assertFalse(due.is_due("2027-01-01T05:44:00Z", at("06:03")))
+        self.assertFalse(due.is_due("2027-01-01T08:30:00Z", at("11:03")))
+        self.assertTrue(due.is_due("2027-01-01T08:30:00Z", at("11:23")))
+        self.assertFalse(due.is_due("2026-12-31T20:40:00Z", at("05:03")))
+        self.assertTrue(due.is_due("", at("05:03")))
 
     def test_job_board_dates_come_from_the_employer(self):
         listed = parse_date("2026-12-31T21:32:43+00:00")

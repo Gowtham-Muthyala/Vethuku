@@ -39,9 +39,14 @@ function drawBackupNote() {
   const last = settings.read("backup", null);
   $("backup-note").textContent = `A backup is one file with everything in it. It isn’t locked, so keep it somewhere private. ${last ? `Last backup: ${ago(last)}.` : "You haven’t made one yet."}`;
 }
+/** When the jobs were last checked: in the side bar, and under the heading where there is no side bar. */
+function drawChecked() {
+  const at = new Date(meta.updated); if (Number.isNaN(+at)) return;
+  const text = `Checked ${ago(at)}`; $("checked").textContent = text; $("checked-small").textContent = syncState().state === "off" ? text : `${text}. ${syncLine()}`;
+}
 /** Where the tracker and resumes are kept, in the side bar and in Settings. */
 function drawSync() {
-  const now = syncState(), trouble = now.state === "error" || now.state === "locked" || now.locked > 0;
+  drawChecked(); const now = syncState(), trouble = now.state === "error" || now.state === "locked" || now.locked > 0;
   $("sync-line").textContent = syncLine(); $("sync-line").className = trouble ? "due" : ""; $("sync-now").hidden = now.state === "off"; $("sync-setup").hidden = now.state !== "off"; $("earlier").hidden = !(now.state === "locked" || now.locked);
   $("sync-note").textContent = now.state === "off" ? "Sync isn’t set up yet, so your tracker and resumes are only on this device." : now.text || `${syncLine()}. Sign in on any device and everything is there.`;
   if (now.locked) $("sync-note").textContent += ` ${plural(now.locked, "record")} on this device ${now.locked === 1 ? "is" : "are"} locked with an earlier code.`;
@@ -88,11 +93,11 @@ async function start() {
   for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
   await loadShared().catch(() => {}); wire(); await loadTracker(() => { relink(); drawGoal(); }); await loadResumes();
   setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go({ "#tracker": "tracker", "#resumes": "resumes" }[location.hash] || "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
-  if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
+  if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = $("checked-small").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
   onOutsideChange(reload); startSync(meta.sync, drawSync); setInterval(drawSync, 30_000);
   const fresh = newCount(), updated = new Date(meta.updated);
   $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Vethuku` : "Vethuku";
-  $("checked").textContent = `Checked ${ago(updated)}`; $("source-alert").hidden = meta.sources.every((s) => s.ok);
+  drawChecked(); $("source-alert").hidden = meta.sources.every((s) => s.ok);
   if (Date.now() - updated > DAY) toast("Jobs haven’t been checked for over a day. Look at GitHub Actions.");
   if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; $("alerts-change").href = `https://github.com/${meta.repository}/actions/workflows/alerts.yml`; }
   settings.write("lastVisit", meta.updated);
