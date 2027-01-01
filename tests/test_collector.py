@@ -1,5 +1,9 @@
 """Runs without internet: every reader is fed replies shaped like the real ones."""
+import json
+import re
+import shutil
 import ssl
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -17,6 +21,7 @@ from collector.sources import parse_date
 from collector.scoring import assess, local_language, title_matches, visa_status
 
 NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
+ROOT = Path(__file__).resolve().parent.parent
 SETTINGS = {"company_age_days": 180, "job_board_age_days": 30, "max_jobs": 10, "workday_limit": 600, "parallel_sources": 2}
 OPTIONS = sources.make_options(SETTINGS, NOW)
 JD = "<p>Build pricing engines in Python with FastAPI, pandas and SQL. Python services on AWS. We offer visa sponsorship.</p>"
@@ -445,6 +450,30 @@ class Pipeline(unittest.TestCase):
             self.assertEqual({j["id"]: j["firstSeen"] for j in first["jobs"]}, {j["id"]: j["firstSeen"] for j in second["jobs"]})
             self.assertEqual([s["ok"] for s in second["sources"]], [True, False])
 
+
+class SameScoreInTheBrowser(unittest.TestCase):
+    """site/js/fit.js scores jobs added by hand and must agree with collector/scoring.py."""
+
+    ADVERTS = [
+        ("Senior Python Engineer", "About the role\nYou will build pricing services in Python and FastAPI.\nRequirements\nStrong Python and SQL\nDocker, CI/CD and AWS\nNice to have\nKafka or Airflow\nWe offer visa sponsorship."),
+        ("Backend Engineer (Go/Python)", "Responsibilities:\nBuild Go services. Work with Go, Python and/or Java.\nRequirements:\n10+ years of experience\nStrong Terraform and Kubernetes\nWe are unable to offer visa sponsorship."),
+        ("Python Entwickler (m/w/d)", "Wir suchen für unser Team eine Person mit Python und SQL. Die Räder stehen nicht still, und der Code ist größer als du denkst. Fließend Deutsch ist ein Muss."),
+        ("Data Engineer", "Benefits\nHealth insurance, pension, 25 holidays and a bonus.\nYou need\nPython, Spark and dbt.\nFluent German (C1) required"),
+        ("Embedded Software Engineer", "Firmware for a microcontroller over I2C and SPI, with Yocto. Python for tests. Functional safety, ISO 26262. C++ C++ C++ C++"),
+        ("バックエンドエンジニア", "Pythonを使ったバックエンド開発の経験がある方を募集しています。Python, AWS"),
+        ("Staff ML Engineer", "PyTorch, MLOps, GPUs and computer vision. Python. Python. Python. SC clearance. The insurance underwriting team owns it end to end."),
+        ("Java Developer", "Java and Spring Boot."),
+        ("Lead Data Engineer, Python", "Familiar with Kotlin is a plus. Work directly with traders. Python or Scala. You\u2019ll need: Snowflake; Postgres."),
+    ]
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node")
+    def test_agrees(self):
+        from collector.scoring import assess, rules
+        source = re.sub(r"(?m)^import .*$", "", (ROOT / "site/js/fit.js").read_text("utf-8"))
+        script = source + "\nlet raw = ''; for await (const part of process.stdin) raw += part; const input = JSON.parse(raw); setRules(input.rules); console.log(JSON.stringify(input.adverts.map(([title, text]) => assess(title, text))));"
+        out = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps({"rules": rules(), "adverts": self.ADVERTS}), capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        for (title, text), got in zip(self.ADVERTS, json.loads(out)):
+            self.assertEqual(got, assess(title, text), title)
 
 if __name__ == "__main__":
     unittest.main()

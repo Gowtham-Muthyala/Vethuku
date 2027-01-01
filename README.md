@@ -51,6 +51,7 @@ GitHub Pages can't check a password, so the job data is encrypted before it is p
 - **Settings > Choose file**: pick `App/JobHubData/data.json` to bring in your Job Hunt Hub. Choosing it again later only adds what changed.
 - **Resumes**: attach the `.tex` file you sent to each job. Only the LaTeX is stored, compressed to about 5 KB, and the same resume sent to many jobs is stored once. Pages are drawn in the browser when you open one. Keep the resumes you start from under **Base resumes**; older versions are kept.
 - **Match files to jobs**: choose many `.tex` files at once. A file is attached when its name contains a job reference, or the name of a company with one tracked job.
+- **Add a job**: for jobs you find elsewhere. Paste the whole advert into Job description, and the job gets the same fit score, reasons and layout as a collected one. It is marked Added manually, which a switch turns off.
 - **Timeline**: shows how many days a job stayed in each stage, every interview round with its date and result, and which round you are waiting for. Change any date if you moved a job late.
 - **Ready for a call**: opens the advert, your notes and the resume you sent side by side.
 - **Settings > Backup**: one file with your tracker and resumes. Keep one now and then, in case you ever forget your code. The file isn't encrypted, so store it somewhere private.

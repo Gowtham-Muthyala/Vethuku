@@ -3,6 +3,7 @@ import { $, DAY, ago, el, icon, logo, plural, setLogos, setTheme, settings, toas
 import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, reloadTracker, startTracker } from "./tracker.js";
 import { drawResumes, loadResumes, reloadResumes, startResumes } from "./resumes.js";
 import { addEarlier, loadShared, makeVault, onOutsideChange, saveShared } from "./store.js";
+import { setRules } from "./fit.js";
 import { startSync, syncLine, syncNow, syncState } from "./sync.js";
 import { signIn, signOut } from "./lock.js";
 import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, showJob, startJobs, visitSummary } from "./jobs.js";
@@ -89,7 +90,7 @@ function wire() {
 }
 async function start() {
   const data = await signIn(); // nothing below runs, and no tracker data is read, until this succeeds
-  const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; // the link in an alert email
+  const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; setRules(meta.rules); // the link in an alert email
   for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
   await loadShared().catch(() => {}); wire(); await loadTracker(() => { relink(); drawGoal(); }); await loadResumes();
   setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go({ "#tracker": "tracker", "#resumes": "resumes" }[location.hash] || "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");

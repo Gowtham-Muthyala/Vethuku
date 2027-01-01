@@ -105,3 +105,25 @@ export function tidyAdvert(box) {
 export function tidyText(text) {
   return tidyAdvert(el("div", { class: "jd" }, text.split(/\n/).map((line) => el("p", {}, line))));
 }
+
+// ---- 7c. An advert pasted from a web page ------------------------------------------
+const TITLES = /^H[1-6]$/, SKIP = /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|SVG|BUTTON|IMG|META|LINK|HEAD|TITLE)$/i, BLOCKS = /^(P|DIV|SECTION|ARTICLE|MAIN|HEADER|FOOTER|TR|TABLE|TBODY|BLOCKQUOTE|PRE|DL|DT|DD)$/;
+/** Keeps titles, bullets and bold from the copied page and drops everything else, as collector/clean.py does. */
+export function fromPage(html) {
+  const safe = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const walk = (node) => {
+    if (node.nodeType === 3) return safe(node.data.replace(/\s+/g, " ")); if (node.nodeType !== 1 || SKIP.test(node.nodeName)) return "";
+    const name = node.nodeName, inner = [...node.childNodes].map(walk).join(""), weight = node.style?.fontWeight || "", bold = /^(bold|[6-9]00)$/.test(weight) || (/^(B|STRONG)$/.test(name) && !/^(normal|[1-4]00)$/.test(weight));
+    if (name === "BR") return "<br>"; if (!inner.trim()) return inner && " ";
+    if (TITLES.test(name)) return `<h4>${inner.replace(/<[^>]+>/g, "")}</h4>`; if (/^(UL|OL|LI)$/.test(name)) return `<${name.toLowerCase()}>${inner}</${name.toLowerCase()}>`;
+    if (/<(p|ul|ol|li|h4)>/.test(inner)) return inner; if (bold) return `<strong>${inner}</strong>`; if (/^(I|EM)$/.test(name)) return `<em>${inner}</em>`;
+    return BLOCKS.test(name) ? `<p>${inner}</p>` : inner;
+  };
+  return walk(new DOMParser().parseFromString(html, "text/html").body);
+}
+/** An advert copied with Copy advert starts with the role, company, location and link. Returns those and the rest, or null. */
+export function splitHeader(text) {
+  const lines = text.trim().split("\n").map((line) => line.trim()), at = lines.slice(0, 8).findIndex((line) => /^https?:\/\/\S+$/.test(line)), top = lines.slice(0, Math.max(0, at)).filter(Boolean);
+  if (top.length < 2 || top.length > 4 || top.some((line) => line.length > 140)) return null;
+  return { role: top[0], company: top[1], location: top.slice(2).join(", "), url: lines[at], rest: lines.slice(at + 1).join("\n").trim() };
+}

@@ -1,6 +1,7 @@
 /* Part 2: the application tracker. Everything here stays in this browser. */
 import { $, DAY, ago, button, companyKey, copy, daysAgo, download, el, emptyBox, fromDay, icon, isoDay, logo, plainText, plural, scoreRing, settings, shortDate, sourceName, startOfToday, tidy, toast, webLink } from "./core.js";
-import { tidyAdvert, tidyText } from "./format.js";
+import { assess, whyBox } from "./fit.js";
+import { fromPage, splitHeader, tidyAdvert, tidyText } from "./format.js";
 import { openBrief, resumeSection, resumesForBackup, resumesFromBackup } from "./resumes.js";
 import { database, saveShared } from "./store.js";
 import { daysInStage, moved, roundLine, timeline } from "./timeline.js";
@@ -11,7 +12,7 @@ const DONE = new Set(["Offer", "Rejected"]);
 const items = new Map();
 export const liveScores = new Map(); // tracked job id to its advert, for jobs saved before scores were kept
 const view = { layout: settings.read("layout", "board"), filter: "all", sort: ["updated", -1], more: {} };
-let onChange = () => {};
+let onChange = () => {}, draft = null; // a half-filled Add a job form is kept until it is added
 
 // ---- 2a. Data -------------------------------------------------------------
 export const allItems = () => [...items.values()];
@@ -34,6 +35,13 @@ function update(item, changes, { quiet = false } = {}) {
 }
 export function removeItem(id) { items.delete(id); database.remove(id).catch(() => {}); onChange(); drawTracker(); }
 
+// ---- Jobs you add yourself. The label can be switched off for each one. ----
+const byHand = (item) => item.id.startsWith("own-"), isManual = (item) => byHand(item) && item.manual !== false;
+const siteOf = (item) => { try { return new URL(item.url).hostname.replace(/^www\./, ""); } catch { return ""; } };
+/** The score and reasons for a job added by hand, worked out again whenever its title or description changes. */
+function scored(item) { const text = advertText(item), found = text && assess(item.role, text); return found || Object.fromEntries(["score", "fit", "good", "watch", "visa", "language", "cv"].map((key) => [key, undefined])); }
+const twin = (item) => allItems().find((other) => other.id !== item.id && ((webLink(item.url) && webLink(item.url) === webLink(other.url)) || (companyKey(item.company) === companyKey(other.company) && tidy(item.role) === tidy(other.role))));
+
 /** Attaches a stored resume to a job, or takes it off. */
 export function setResume(item, resume, quiet = false) { return update(items.get(item.id) || item, { resume: resume || undefined }, { quiet }); }
 const lacksResume = (item) => !item.resume && (item.status === "Applied" || item.status === "Interviewing");
@@ -54,7 +62,7 @@ export function moveItem(item, status) {
 export function addFromJob(job, status) {
   const existing = items.get("job-" + job.id);
   if (existing) return moveItem(existing, status);
-  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, score: job.score, fit: job.fit, url: job.apply, salary: job.salary || "",
+  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, score: job.score, fit: job.fit, url: job.apply, salary: job.salary || "", good: job.good, watch: job.watch, visa: job.visa, language: job.language, cv: job.cv,
     recruiter: "", applied: "", next: "", nextDate: "", notes: "", jd: job.jd, createdAt: Date.now(), updatedAt: Date.now() };
   const item = { ...blank, ...stageChanges(blank, status), history: [{ stage: status, at: isoDay() }] };
   store(item); onChange(); drawTracker();
@@ -118,7 +126,7 @@ export async function exportBackup() {
 export function exportCsv() {
   const cell = (value) => { let text = String(value ?? ""); if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; return `"${text.replace(/"/g, '""')}"`; };
   const rows = [["Company", "Role", "Stage", "Applied", "Days in stage", "Interviews", "Next step", "Next date", "Location", "Salary", "Contact", "Source", "Resume", "Link", "Notes"],
-    ...allItems().map((i) => [i.company, i.role, i.status, i.applied, daysInStage(i), roundLine(i), i.next, i.nextDate, i.location, i.salary, i.recruiter, i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.resume?.name, i.url, i.notes])];
+    ...allItems().map((i) => [i.company, i.role, i.status, i.applied, daysInStage(i), roundLine(i), i.next, i.nextDate, i.location, i.salary, i.recruiter, isManual(i) ? "Added manually" : i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.resume?.name, i.url, i.notes])];
   download(`job-tracker-${isoDay()}.csv`, "\ufeff" + rows.map((row) => row.map(cell).join(",")).join("\r\n"), "text/csv");
 }
 export function exportHub() {
@@ -149,6 +157,7 @@ function visible() {
   const words = $("tracker-search").value.toLowerCase().split(/\s+/).filter(Boolean);
   return allItems().filter((item) => {
     if (view.filter === "due" && !isDue(item)) return false;
+    if (view.filter === "manual" && !isManual(item)) return false;
     if (view.filter === "bare" && !lacksResume(item)) return false;
     if (view.layout === "table" && STAGES.includes(view.filter) && item.status !== view.filter) return false;
     const text = `${item.company} ${item.role} ${item.location} ${item.recruiter} ${item.notes} ${item.resume?.name || ""}`.toLowerCase();
@@ -159,7 +168,7 @@ export function drawTracker() {
   const every = allItems(), count = (stage) => every.filter((item) => item.status === stage).length;
   $("tracker-summary").textContent = every.length ? `${count("Applied")} waiting for a reply, ${count("Interviewing")} interviewing, ${count("Rejected")} rejected` : "";
   for (const node of document.querySelectorAll("[data-layout]")) node.setAttribute("aria-pressed", String(node.dataset.layout === view.layout));
-  const chips = [["all", "All", every.length], ["due", "Needs action", dueCount()], ["bare", "No resume", every.filter(lacksResume).length], ...(view.layout === "table" ? STAGES.map((stage) => [stage, stage, count(stage)]) : [])];
+  const chips = [["all", "All", every.length], ["due", "Needs action", dueCount()], ["bare", "No resume", every.filter(lacksResume).length], ...(every.some(isManual) ? [["manual", "Added manually", every.filter(isManual).length]] : []), ...(view.layout === "table" ? STAGES.map((stage) => [stage, stage, count(stage)]) : [])];
   if (!chips.some(([key]) => key === view.filter)) view.filter = "all";
   $("tracker-chips").replaceChildren(...(every.length ? chips : []).map(([key, label, n]) => el("button", { type: "button", "aria-pressed": String(view.filter === key), onclick: () => { view.filter = key; drawTracker(); } }, label, el("b", {}, String(n)))));
   if ($("page-tracker").hidden) return;
@@ -178,7 +187,7 @@ function board(list) {
     }, el("h2", {}, stage, el("b", {}, String(cards.length))),
     el("div", { class: "cards" }, cards.slice(0, limit).map((item) => el("button", { type: "button", class: "card", draggable: "true", onclick: () => openItem(item.id),
       ondragstart: (event) => { event.dataTransfer.setData("text/plain", item.id); event.dataTransfer.effectAllowed = "move"; } },
-      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("strong", {}, item.role || "No title"), el("span", { class: "meta" }, statusLine(item), item.status === "Interviewing" && el("span", {}, icon("list"), roundLine(item) || (daysInStage(item) === null ? "Add the interview rounds" : `Interviewing for ${plural(daysInStage(item), "day")}`)), item.resume && el("span", {}, icon("file-text"), "Resume attached")))),
+      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("strong", {}, item.role || "No title"), el("span", { class: "meta" }, statusLine(item), item.status === "Interviewing" && el("span", {}, icon("list"), roundLine(item) || (daysInStage(item) === null ? "Add the interview rounds" : `Interviewing for ${plural(daysInStage(item), "day")}`)), item.resume && el("span", {}, icon("file-text"), "Resume attached"), isManual(item) && el("span", {}, icon("plus"), "Added manually")))),
     cards.length > limit && button(`Show ${Math.min(20, cards.length - limit)} more`, null, () => { view.more[stage] = limit + 20; drawTracker(); }),
     !cards.length && el("p", { class: "soft none" }, { "To apply": "Save jobs to line them up here.", Applied: "Nothing waiting for a reply.", Interviewing: "Move a job here when they invite you.", Offer: "This is the goal.", Rejected: "None so far." }[stage])));
     return column;
@@ -199,37 +208,75 @@ function table(list) {
 
 // ---- 2f. One application ------------------------------------------------------
 export function openItem(id) {
-  const dialog = $("item-dialog");
-  let item = id ? items.get(id) : { id: "own-" + crypto.randomUUID(), company: "", role: "", status: "To apply", location: "", url: "", salary: "", recruiter: "", applied: "", next: "", nextDate: "", notes: "", jd: "", createdAt: Date.now(), updatedAt: Date.now() };
-  const isNew = !id;
+  const dialog = $("item-dialog"), isNew = !id;
+  let item = id ? items.get(id) : draft || { id: "own-" + crypto.randomUUID(), manual: true, company: "", role: "", status: "To apply", location: "", url: "", salary: "", recruiter: "", applied: "", next: "", nextDate: "", notes: "", jd: "", jdText: "", createdAt: Date.now(), updatedAt: Date.now() };
+  let writing = isNew, doubled = null; // writing: the description box is open
   const draw = () => {
-    const link = webLink(item.url), text = advertText(item);
-    const save = (key, value) => { if (isNew && !items.has(item.id)) item = { ...item, [key]: value }; else { item = update(item, { [key]: value }); note.textContent = "Saved"; } };
+    const fresh = isNew && !items.has(item.id), link = webLink(item.url), text = advertText(item), details = !fresh && text && (item.good ? item : { ...assess(item.role, text), ...(item.fit && { score: item.score, fit: item.fit }) });
+    const saved = item.id.startsWith("job-") && item.status === "To apply", mine = !item.id.startsWith("job-"); // saved: from the Jobs page, not applied to yet. mine: you wrote the description
+    const note = el("span", { class: "soft", role: "status" }, isNew ? "" : `Changed ${ago(item.updatedAt)}`);
+    const keep = (changes) => {
+      if (fresh) { draft = item = { ...item, ...changes }; return; }
+      if (!item.id.startsWith("job-") && ("role" in changes || "jd" in changes)) Object.assign(changes, scored({ ...item, ...changes }));
+      item = update(item, changes); note.textContent = "Saved";
+    };
     const field = (key, label, props = {}, tag = "input") => {
-      const input = el(tag, { id: "f-" + key, ...props, onchange: () => save(key, input.value.trim()) }); input.value = item[key] || "";
+      const input = el(tag, { id: "f-" + key, ...props, onchange: () => keep({ [key]: input.value.trim() }) }); input.value = item[key] || "";
       return el("label", { class: props.wide ? "wide" : "" }, label, input);
     };
-    const note = el("span", { class: "soft", role: "status" }, isNew ? "" : `Changed ${ago(item.updatedAt)}`);
-    const fresh = isNew && !items.has(item.id), saved = item.id.startsWith("job-") && item.status === "To apply"; // saved from the Jobs page, not applied to yet
     const remove = () => { const gone = item; dialog.close(); removeItem(gone.id); toast(saved ? "Unsaved" : "Deleted from your tracker", () => { store(gone); onChange(); drawTracker(); }); };
-    dialog.replaceChildren(
-      el("header", {}, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), item.source && el("p", { class: "soft from" }, icon("globe"), item.id.startsWith("hub-") ? item.source : sourceName(item.source))),
-        el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, icon("x"))),
-      el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage), onclick: () => { item = fresh ? { ...item, ...stageChanges(item, stage) } : moveItem(item, stage); draw(); } }, stage))),
+    const from = isManual(item) ? ["Added manually", siteOf(item) && `link to ${siteOf(item)}`].filter(Boolean).join(", ") : item.id.startsWith("hub-") ? item.source : byHand(item) ? siteOf(item) : item.source && sourceName(item.source);
+    dialog.replaceChildren(...[
+      el("header", { class: details?.fit ? "scored" : "" }, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), !fresh && from && el("p", { class: "soft from" }, icon(isManual(item) ? "plus" : "globe"), from)),
+        details?.fit && scoreRing(details.score, details.fit, "small"), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, icon("x"))),
+      el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage), onclick: () => { if (fresh) keep(stageChanges(item, stage)); else item = moveItem(item, stage); draw(); } }, stage))),
       !fresh && el("div", { class: "row-btns" }, link && el("a", { class: "btn" + (item.status === "To apply" ? " primary" : ""), href: link, target: "_blank", rel: "noopener noreferrer" }, icon("external-link"), item.status === "To apply" ? "Apply now" : "Open advert"),
         item.status !== "To apply" && button("Ready for a call", "phone", () => openBrief(items.get(item.id)), { class: "btn primary" }),
         saved && button("Unsave", "bookmark", remove),
         text && button("Copy advert", "copy", () => copy(`${item.role}\n${item.company}\n${item.location}\n${item.url}\n\n${shownText(text)}`))),
       !fresh && timeline(item, (changes, done) => { const before = item, top = dialog.scrollTop; item = update(item, changes); draw(); dialog.scrollTop = top; if (done) toast(done, () => { store({ ...before, updatedAt: Date.now() }); item = items.get(item.id); onChange(); drawTracker(); draw(); }); }),
       !fresh && resumeSection(item, () => { item = items.get(item.id); draw(); }),
-      el("form", { class: "fields", onsubmit: (event) => { event.preventDefault(); if (!fresh) return; if (!item.company || !item.role) return toast("Add the company and role first."); item.updatedAt = Date.now(); store(item); onChange(); drawTracker(); dialog.close(); toast("Added to your tracker"); } },
-        fresh || item.id.startsWith("own-") ? [field("company", "Company", { required: true }), field("role", "Role", { required: true })] : null,
-        field("next", "Next step", { placeholder: "Follow up, first call, technical round" }), field("nextDate", "Next step date", { type: "date" }),
-        field("applied", "Applied on", { type: "date" }), field("salary", "Salary"), field("location", "Location"), field("recruiter", "Contact"),
-        field("url", "Advert link", { type: "url", wide: true }), field("notes", "Notes", { rows: 5, wide: true, placeholder: "What they asked, who you spoke to, how it went" }, "textarea"),
-        fresh && el("button", { class: "btn primary" }, "Add to tracker")),
-      text && el("details", { class: "advert", open: item.status !== "Rejected" && text.length < 12000 }, el("summary", {}, "Saved advert"), advertOf(item, draw)),
-      !fresh && el("footer", {}, note, !saved && button("Delete", "trash-2", remove)));
+      el("form", { class: "fields", onsubmit: (event) => { event.preventDefault(); if (fresh) add(); } },
+        fresh && describe(),
+        (fresh || byHand(item)) && [field("company", "Company", { required: true }), field("role", "Role", { required: true })],
+        fresh && [field("url", "Advert link", { type: "url", wide: true, placeholder: "https://" }), field("location", "Location"), field("salary", "Salary")],
+        field("next", "Next step", { placeholder: "Follow up, first call, technical round" }), field("nextDate", "Next step date", { type: "date" }), field("applied", "Applied on", { type: "date" }),
+        !fresh && field("salary", "Salary"), !fresh && field("location", "Location"), field("recruiter", "Contact"), !fresh && field("url", "Advert link", { type: "url", wide: true }),
+        field("notes", "Notes", { rows: fresh ? 3 : 5, wide: true, placeholder: "What they asked, who you spoke to, how it went" }, "textarea"),
+        byHand(item) && manualSwitch(),
+        doubled && el("p", { class: "ask wide" }, `You already track this one: ${doubled.role} at ${doubled.company}, ${doubled.status}.`, button("See it", null, () => { dialog.close(); openItem(doubled.id); })),
+        fresh && el("button", { class: "btn primary" }, doubled ? "Add it anyway" : "Add to tracker")),
+      details?.fit && whyBox(details),
+      byHand(item) && !fresh && text && !details?.fit && el("p", { class: "soft" }, /python/i.test(`${item.role} ${text}`) ? "The fit score appears after the next check." : "No fit score, because the advert doesn’t mention Python."),
+      !fresh && mine && (writing ? el("form", { class: "fields", onsubmit: (event) => { event.preventDefault(); writing = false; draw(); } }, describe(), el("button", { class: "btn primary" }, "Done")) : el("p", { class: "describe" }, button(text ? "Edit description" : "Add the job description", text ? "file-text" : "plus", () => { writing = true; draw(); $("f-description").focus(); }))),
+      text && !writing && el("details", { class: "advert", open: item.status !== "Rejected" && text.length < 12000 }, el("summary", {}, byHand(item) ? "Job description" : "Saved advert"), advertOf(item, draw)),
+      !fresh && el("footer", {}, note, !saved && button("Delete", "trash-2", remove))].filter(Boolean));
+
+    function manualSwitch() {
+      const input = el("input", { type: "checkbox", role: "switch", id: "f-manual", checked: item.manual !== false, onchange: () => { keep({ manual: input.checked }); if (!fresh) draw(); } });
+      return el("label", { class: "switch wide" }, input, el("span", {}), "Show that I added this manually");
+    }
+    /** The description box. Text pasted from a web page keeps its titles and bullets. */
+    function describe() {
+      let page = null;
+      const box = el("textarea", { id: "f-description", rows: 12, placeholder: "Copy the whole advert from the job page and paste it here",
+        onpaste: (event) => {
+          const html = event.clipboardData?.getData("text/html"); if (box.value.trim()) return;
+          const clean = html && fromPage(html), plain = clean ? advertAsText(clean) : event.clipboardData?.getData("text/plain") || ""; if (plain.length < 40) return;
+          event.preventDefault(); const top = splitHeader(plain);
+          if (top) { for (const key of ["role", "company", "location", "url"]) { const input = $("f-" + key); if (top[key] && !item[key] && input && !input.value) { input.value = top[key]; keep({ [key]: top[key] }); } } }
+          box.value = top ? top.rest : plain; page = clean && !top ? { text: box.value, html: clean } : null; write();
+        }, onchange: () => write() });
+      const write = () => { const value = box.value.trim(); if (value === advertText(item)) return; keep(page && value === page.text.trim() ? { jd: page.html, jdText: "" } : { jd: "", jdText: value }); };
+      box.value = text;
+      return el("label", { class: "wide" }, "Job description", box);
+    }
+    function add() {
+      if (!item.company || !item.role) return toast("Add the company and role first.");
+      const same = twin(item); if (same && doubled?.id !== same.id) { doubled = same; draw(); dialog.querySelector(".ask")?.scrollIntoView({ block: "center" }); return; }
+      const now = { ...item, ...scored(item), history: [{ stage: item.status, at: item.status === "Applied" && item.applied ? item.applied : isoDay() }], updatedAt: Date.now() };
+      draft = null; store(now); onChange(); drawTracker(); openItem(now.id); toast("Added to your tracker");
+    }
   };
   draw(); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;
 }

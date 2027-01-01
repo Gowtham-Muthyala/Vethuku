@@ -142,6 +142,9 @@ _DESK = re.compile(r"trading desk|desk quant|work(ing)? directly with traders|fr
 _BUILDS_INFRA = re.compile(r"(build|develop|own|manag|operat|design|maintain)\w*[^.\n]{0,40}(kubernetes|terraform)[^.\n]{0,30}(operators?|modules?|platform|clusters?)|site reliability|strong terraform|kubernetes operators?", I)
 _YEARS = re.compile(r"\b(1[0-9])\s*\+?\s*(?:or more )?years?[^.\n]{0,40}(experience|engineering|development)", I)
 _CLEARANCE = re.compile(r"\b(sc|dv|security) clear(ed|ance)\b", I)
+_SENIOR = re.compile(r"\b(principal|distinguished|staff|senior lead|sr\.? lead|snr\.? lead)\b", I)
+FLAGS = [(10, "Trading-desk background", _DESK, "text"), (15, "Running infrastructure is part of the job", _BUILDS_INFRA, "text"), (8, "Asks for 10+ years", _YEARS, "text"),
+         (30, "Security clearance", _CLEARANCE, "text"), (8, "Very senior title", _SENIOR, "title")]
 
 
 def about_the_work(pattern, text):
@@ -214,10 +217,8 @@ def assess(title, text):
             first = not in_title or other < PYTHON.search(title).start()
             score -= 18 if first else 10
             warn.append("Another language comes first" if first else "Shared with another language")
-    for points, label, found in ((10, "Trading-desk background", _DESK.search(text)), (15, "Running infrastructure is part of the job", _BUILDS_INFRA.search(text)),
-                                 (8, "Asks for 10+ years", _YEARS.search(text)), (30, "Security clearance", _CLEARANCE.search(text)),
-                                 (8, "Very senior title", re.search(r"\b(principal|distinguished|staff|senior lead|sr\.? lead|snr\.? lead)\b", title, I))):
-        if found:
+    for points, label, pattern, where in FLAGS:
+        if pattern.search(title if where == "title" else text):
             score -= points
             warn.append(label)
 
@@ -238,9 +239,22 @@ def assess(title, text):
     }
 
 
+CV = [("Data", re.compile(r"\bdata\b|\betl\b|analytics|pipeline|reporting", I), re.compile(r"software", I)),
+      ("Lead", re.compile(r"\blead\b|principal|staff|\bvp\b|vice president|architect", I), None)]
+CV_OTHER = "Python (individual contributor)"
+
+
 def suggested_cv(title):
-    if re.search(r"\bdata\b|\betl\b|analytics|pipeline|reporting", title, I) and not re.search(r"software", title, I):
-        return "Data"
-    if re.search(r"\blead\b|principal|staff|\bvp\b|vice president|architect", title, I):
-        return "Lead"
-    return "Python (individual contributor)"
+    return next((name for name, wanted, unwanted in CV if wanted.search(title) and not (unwanted and unwanted.search(title))), CV_OTHER)
+
+
+def rules():
+    """The same rules for the browser (site/js/fit.js), which scores jobs you add by hand."""
+    return {
+        "strongAt": STRONG, "goodAt": GOOD, "soft": SOFT, "shown": SHOWN, "insurance": INSURANCE, "cvOther": CV_OTHER, "python": PYTHON.pattern, "languages": sorted(LANGUAGES),
+        "skills": [[name, have, pattern.pattern] for name, have, pattern in SKILLS], "parts": [[name, pattern.pattern] for name, pattern in _PARTS], "softWords": _SOFT.pattern, "either": _EITHER.pattern, "benefits": _BENEFITS.pattern,
+        "domain": [[points, label, pattern.pattern] for points, label, pattern in DOMAIN], "fields": [[label, points, [sign.pattern for sign in signs]] for label, points, signs in OTHER_FIELDS],
+        "other": [[name, pattern.pattern] for name, pattern in _LANGUAGE_RE.items()], "flags": [[points, label, pattern.pattern, where] for points, label, pattern, where in FLAGS],
+        "noVisa": _NO_VISA.pattern, "yesVisa": _YES_VISA.pattern, "german": _GERMAN.pattern, "dutch": _DUTCH.pattern, "localNeeded": _LOCAL_NEEDED.pattern, "optional": _OPTIONAL.pattern,
+        "cv": [[name, wanted.pattern, unwanted.pattern if unwanted else None] for name, wanted, unwanted in CV],
+    }

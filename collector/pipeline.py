@@ -18,7 +18,7 @@ from .lock import LockError, credentials, seal, unseal
 from .logos import advert_domains, collect_logos
 from .net import FetchError, fetch_bytes
 from .places import countries_in
-from .scoring import assess
+from .scoring import assess, rules
 from .sources import NEEDS_KEYS, READERS, make_options, parse_date
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -307,7 +307,7 @@ def main(now=None, arguments=()):
     logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
     shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
     data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown, "sync": sync_setup()}
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown, "rules": rules(), "sync": sync_setup()}
     write_locked(output, data, email, code, data["repository"])
     print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0

@@ -1,6 +1,7 @@
 /* Part 3: the Jobs page. Reads the collected adverts and hands chosen ones to the tracker. */
 import { $, DAY, FIT, ago, button, copy, el, emptyBox, icon, isBoard, logo, plural, scoreRing, settings, sourceName, sourceShort, startOfToday, toast } from "./core.js";
 import { addFromJob, advert, advertAsText, liveScores, makeMatcher, openItem, removeItem } from "./tracker.js";
+import { whyBox } from "./fit.js";
 import { saveShared } from "./store.js";
 import { readable, shownText } from "./translate.js";
 
@@ -140,9 +141,7 @@ function drawDetail() {
     state.asking === job.id && el("div", { class: "ask", role: "status" }, el("strong", {}, "Did you apply?"), button("Yes, track it", "check", () => track(job, "Applied"), { class: "btn primary" }), button("Yes, and attach resume", "paperclip", () => { track(job, "Applied"); openItem("job-" + job.id); $("resume-part")?.scrollIntoView({ block: "center" }); }), button("Not yet", null, () => { state.asking = null; drawDetail(); })),
     job.link.similar && el("p", { class: "ask" }, `You already have this title at ${job.company}: ${job.link.similar.status}. This looks like a separate advert.`, button("See it", null, () => openItem(job.link.similar.id))),
     same.length > 1 && el("p", { class: "ask" }, `${job.company} has ${same.length} separate openings with this title. This is number ${same.indexOf(job) + 1}.`, others.length > 0 && button("See the next one", null, () => openJob((others.find((other) => same.indexOf(other) > same.indexOf(job)) || others[0]).id))),
-    el("section", { class: "why" }, el("h3", {}, `Why it’s a ${FIT[job.fit].toLowerCase()}`),
-      job.good.length > 0 && el("ul", { class: "ticks" }, job.good.map((text) => el("li", {}, icon("check"), text))), job.watch.length > 0 && el("ul", { class: "ticks watch" }, job.watch.map((text) => el("li", {}, icon("x"), text))),
-      el("p", {}, { yes: "The advert mentions sponsorship.", no: "The advert says there is no sponsorship.", unknown: "The advert doesn’t mention sponsorship, so ask on the first call." }[job.visa], ` Start from your ${job.cv} CV.`)),
+    whyBox(job),
     listed(job) && el("p", { class: "ask" }, "The employer may have posted this earlier. The job board only says when it listed the advert."),
     job.partial && el("p", { class: "ask" }, "This source only shares a short extract. Open the original for the full advert."),
     ...readable(advert(job.jd), job.title, drawDetail),
