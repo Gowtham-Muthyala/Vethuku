@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from collector import net, pipeline, sources
+from collector import alerts, net, pipeline, sources
 from collector.clean import clean_html, to_text
 from collector.lock import LockError, credentials, seal, unseal
 from collector.logos import _own_domain, advert_domains, collect_logos, image_type
@@ -279,6 +279,47 @@ class Pipeline(unittest.TestCase):
     def test_one_advert_in_two_cities_is_shown_once(self):
         advert = lambda city: "<p>" + " ".join(f"word{n}" if n % 20 else city for n in range(100)) + "</p>"
         self.assertEqual(len(pipeline.remove_duplicates([self.job(1, jd=advert("London")), self.job(2, location="Leeds", jd=advert("Leeds"))])), 1)
+
+    def test_alerts_send_each_new_strong_match_once(self):
+        at = lambda hours: (NOW + timedelta(hours=hours)).isoformat(timespec="seconds")
+        def job(number, **changes):
+            return self.job(number, **{"fit": "strong", "visa": "unknown", "language": "", "score": 90, "posted": at(0), "firstSeen": at(1), "salary": "", "cv": "Python", "apply": "https://x.io/?a=1&b=2", **changes})
+        jobs = [job(1), job(2, fit="good"), job(3, visa="no"), job(4, language="German"), job(5, posted=at(-72)), job(6, firstSeen=at(-5)), job(7, posted=None, score=99), job(8, copies=[{"id": "old", "ref": "1"}])]
+        data, seen, on = {"updated": at(1), "jobs": jobs}, {**{j["id"]: j["firstSeen"] for j in jobs}, "old": at(-100)}, {"on": True, "since": at(-1)}
+        pick = lambda switch, sent: [j["id"] for j in alerts.worth_sending(data, seen, switch, sent)]
+        self.assertEqual(pick(on, {}), ["id7", "id1"])
+        self.assertEqual(pick(on, {"until": at(1)}), [])  # already emailed
+        self.assertEqual(pick({"on": False, "since": at(-1)}, {}), [])
+        self.assertEqual(pick({}, {}), [])
+        subject, text, html = alerts.write_email([job(1, title="Dev <b>\nBcc: x")], "https://me.io/app/")
+        self.assertNotIn("\n", subject)
+        self.assertIn("Dev &lt;b&gt;", html)
+        self.assertIn("https://me.io/app/#job-id1", text)
+
+    def test_alert_switch_and_failures(self):
+        secrets = {"SITE_EMAIL": EMAIL, "SITE_CODE": CODE, "ALERT_APP_PASSWORD": "abcd efgh", "ALERT_FROM": "", "SITE_URL": "http://me.io/app"}
+        job = self.job(1, fit="strong", visa="yes", language="", score=90, posted=NOW.isoformat(), firstSeen=NOW.isoformat(), salary="", cv="Python", apply="https://x.io")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(pipeline, "ROOT", Path(folder)), mock.patch.dict("os.environ", secrets), \
+                mock.patch.object(alerts.smtplib, "SMTP_SSL") as gmail, mock.patch("builtins.print") as log:
+            root, server = Path(folder), gmail.return_value.__enter__.return_value
+            server.login.side_effect = alerts.smtplib.SMTPAuthenticationError(535, b"secret detail")
+            self.assertEqual(pipeline.main(NOW - timedelta(hours=1), ["--alerts", "on"]), 1)
+            self.assertFalse((root / "state/alerts.json").exists())  # stays off until a test email works
+            server.login.side_effect = None
+            self.assertEqual(pipeline.main(NOW - timedelta(hours=1), ["--alerts", "on"]), 0)
+            server.login.assert_called_with(EMAIL, "abcdefgh")
+            pipeline.write_locked(root / "site/data/jobs.bin", {"updated": NOW.isoformat(), "jobs": [job]}, EMAIL, CODE, "x")
+            server.send_message.side_effect = alerts.smtplib.SMTPServerDisconnected("down")
+            self.assertEqual(pipeline.main(NOW, ["--email-matches"]), 1)
+            server.send_message.side_effect = None
+            server.send_message.reset_mock()
+            self.assertEqual([pipeline.main(NOW, ["--email-matches"]) for _ in range(2)], [0, 0])
+            self.assertEqual(server.send_message.call_count, 1)
+            self.assertEqual(pipeline.main(NOW, ["--alerts", "off"]), 0)
+            self.assertEqual(server.send_message.call_count, 1)
+            shown = str(log.call_args_list)
+            for private in ("Python Engineer", "Acme", EMAIL, "secret detail"):
+                self.assertNotIn(private, shown)
 
     def test_agency_adverts_are_left_out_of_open_feeds(self):
         raw = {"ref": "1", "company": "Hays Recruitment", "title": "Python Developer", "places": ["Berlin"], "posted": NOW, "html": JD, "url": "https://x.io/1"}

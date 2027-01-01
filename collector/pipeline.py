@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .alerts import AlertError, send, switch_to, worth_sending, write_email
 from .clean import clean_html, to_text
 from .lock import LockError, credentials, seal, unseal
 from .logos import advert_domains, collect_logos
@@ -195,7 +196,7 @@ def from_mac(companies, path, email, code, seen, now):
         status = dict(health.get(key) or {"key": key, "name": company["name"], "system": company["system"], "ok": False, "jobs": 0, "problem": "Not checked on your Mac yet"})
         jobs = [job for job in extra["jobs"] if job["sourceKey"] == key] if age < timedelta(days=7) else []
         for job in jobs:
-            job["firstSeen"] = seen.setdefault(job["id"], job["firstSeen"])
+            job["firstSeen"] = seen.setdefault(job["id"], now.isoformat(timespec="seconds"))  # when it reached the site
         if age > timedelta(days=2):
             status.update(ok=False, problem=f"Last checked on your Mac {age.days} days ago")
         print(f"{'mac ' if status['ok'] else 'WAIT'} {status['name']:<32} {len(jobs):>4}  {status.get('problem', '')}")
@@ -203,10 +204,25 @@ def from_mac(companies, path, email, code, seen, now):
     return results
 
 
+def email_matches(email, code):
+    """Runs after the site is published. A failed email is tried again at the next check."""
+    data = unseal((ROOT / "site/data/jobs.bin").read_bytes(), email, code)
+    jobs = worth_sending(data, read_json(ROOT / "state/seen.json", {}), read_json(ROOT / "state/alerts.json", {}), read_json(ROOT / "state/alerts_sent.json", {}))
+    if not jobs:
+        print("Nothing to email.")
+        return 0
+    send(*write_email(jobs, os.environ.get("SITE_URL", "").replace("http://", "https://").rstrip("/") + "/"))
+    write_json(ROOT / "state/alerts_sent.json", {"until": data["updated"]})
+    print(f"Emailed {len(jobs)} new strong match{'es' if len(jobs) > 1 else ''}.")
+    return 0
+
+
 def main(now=None, arguments=()):
     parser = argparse.ArgumentParser(prog="collector", description="Collect recent jobs for the site")
     parser.add_argument("--for-site", action="store_true", help="check only Workday employers and write state/extra.bin (used by the Mac check)")
     parser.add_argument("--check-code", action="store_true", help="check that SITE_EMAIL and SITE_CODE open the published site")
+    parser.add_argument("--email-matches", action="store_true", help="email new strong matches, when alerts are on")
+    parser.add_argument("--alerts", choices=["on", "off"], help="turn email alerts on (sends a test email) or off")
     choice = parser.parse_args(list(arguments))
     now = now or datetime.now(timezone.utc)
     try:
@@ -215,7 +231,13 @@ def main(now=None, arguments=()):
             unseal(fetch_bytes(os.environ["PREVIOUS_DATA_URL"]), email, code)
             print("The email and code open the site.")
             return 0
-    except (LockError, FetchError) as error:
+        if choice.alerts:
+            write_json(ROOT / "state/alerts.json", switch_to(choice.alerts == "on", now))
+            print(f"Email alerts are {choice.alerts}.")
+            return 0
+        if choice.email_matches:
+            return email_matches(email, code)
+    except (LockError, FetchError, AlertError) as error:
         print(f"Stopped: {error}")
         return 1
     settings = read_json(ROOT / "config/settings.json", {})
@@ -264,7 +286,7 @@ def main(now=None, arguments=()):
     logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
     shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
     data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "jobs": shown}
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": bool(read_json(ROOT / "state/alerts.json", {}).get("on")), "jobs": shown}
     write_locked(output, data, email, code, data["repository"])
     print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0

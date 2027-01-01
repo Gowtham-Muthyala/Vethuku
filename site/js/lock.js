@@ -2,7 +2,7 @@
    There is no password check to skip: without the right email and code the data stays unreadable. */
 import { $, database } from "./core.js";
 
-const HEADER = 23, NONCE = 12, KEEP = 30 * 864e5;
+const HEADER = 23, NONCE = 12, KEEP = 30 * 864e5, VISIT = 12 * 36e5;
 const DATA = "data/jobs.bin";
 
 async function makeKey(email, code, salt, iterations) {
@@ -22,6 +22,17 @@ async function download() {
   if (new TextDecoder().decode(bytes.slice(0, 3)) !== "JF1") throw new Error("offline");
   return bytes;
 }
+/** Without "Keep me signed in", a refresh stays signed in but a new tab asks again. The mark lives only as long as the tab. */
+const tabMark = {
+  read() { try { return sessionStorage.getItem("jobfinder.tab"); } catch { return null; } },
+  write(mark) { try { sessionStorage.setItem("jobfinder.tab", mark); } catch { /* storage blocked: each refresh asks again */ } },
+};
+async function remember(key, keep, earlier) {
+  if (keep) return database.keepKey({ key, until: Date.now() + KEEP });
+  const tab = earlier?.tab || crypto.randomUUID(); // another open tab may still use the earlier mark
+  tabMark.write(tab);
+  return database.keepKey({ key, until: Date.now() + VISIT, tab });
+}
 export async function signOut() { await database.forgetKey().catch(() => {}); location.reload(); }
 
 /** Resolves with the opened data once the right email and code are given (or remembered). */
@@ -32,11 +43,12 @@ export async function signIn() {
     problem = error.message === "none" ? "No jobs have been published yet. Wait for the first check to finish, then refresh." : "The data didn’t load. Check your connection and refresh.";
   }
   const kept = await database.readKey().catch(() => null);
-  if (kept && kept.until > Date.now()) {
+  const otherTab = kept?.tab && kept.tab !== tabMark.read();
+  if (kept && kept.until > Date.now() && !otherTab) {
     if (!bytes) return null; // signed in before, but the job list is unreachable: the tracker still opens
     try { return await openData(bytes, kept.key); } catch { problem = "Your email or code was changed. Sign in with the new one."; }
   }
-  if (kept) await database.forgetKey().catch(() => {});
+  if (kept && (!otherTab || kept.until <= Date.now())) await database.forgetKey().catch(() => {});
 
   $("signin").hidden = false; note.textContent = problem; send.disabled = !bytes; if (bytes) $("signin-email").focus();
   $("signin-show").addEventListener("click", () => {
@@ -49,7 +61,7 @@ export async function signIn() {
     try {
       const view = new DataView(bytes.buffer), key = await makeKey($("signin-email").value, $("signin-code").value, bytes.slice(3, 19), view.getUint32(19));
       const data = await openData(bytes, key);
-      if ($("signin-keep").checked) await database.keepKey({ key, until: Date.now() + KEEP }).catch(() => {});
+      await remember(key, $("signin-keep").checked, otherTab && kept).catch(() => {});
       form.reset(); $("signin").hidden = true; resolve(data);
     } catch (error) {
       const length = $("signin-code").value.trim().length;

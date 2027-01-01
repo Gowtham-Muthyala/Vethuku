@@ -32,6 +32,7 @@ After that it runs by itself at 05:23, 08:23, 11:23, 14:23, 17:23 and 20:23 UTC.
 
 GitHub Pages can't check a password, so the job data is encrypted before it is published. The key is made from your email and code together. Your browser needs both to open it, and neither one is stored in the site.
 
+- **How long you stay signed in:** refreshing the page keeps you signed in for up to 12 hours in that tab. A new tab asks again, unless you tick **Keep me signed in for 30 days**.
 - **Why the code must be long:** anyone can download the encrypted file and try codes on their own computer, with no limit on attempts. A 6-digit code would fall quickly. Weak codes stop the run.
 - **To change the email or code:** edit the secret, then run the workflow. Every device has to sign in again. Someone who kept an old copy of the file could still open that copy with the old code.
 - **If you forget the code:** set a new one. Your tracker is not affected.
@@ -47,6 +48,19 @@ GitHub Pages can't check a password, so the job data is encrypted before it is p
 - **My data > Backup**: the tracker lives in one browser on one device. Download a backup regularly, and use the same file to move to another device.
 - **Translate to English**: appears on adverts written in another language. Chrome and Edge on a computer translate on your device. Other browsers offer Google Translate.
 - **Copy advert**: copies the title, link and full text, ready to paste into Claude for a fit check and a tailored CV.
+
+## Get an email for strong matches
+
+When alerts are on, each new strong match is emailed once, by the first check that finds it. Checks with nothing new send nothing. A job counts when it was posted in the last two days, is a strong fit, doesn't rule out sponsorship and doesn't need another language.
+
+1. The emails are sent through Gmail, which needs an app password. Turn on 2-Step Verification for the Gmail account, then create one at `myaccount.google.com/apppasswords`.
+2. Under **Settings > Secrets and variables > Actions**, add it as the secret `ALERT_APP_PASSWORD`.
+3. Alerts are sent to `SITE_EMAIL`, from the same address. If that isn't a Gmail address, or you would rather send from a spare Gmail account, add the sending address as `ALERT_FROM`.
+4. On the site, open **My data > Email alerts > Turn on or off**. On GitHub, choose **Run workflow**, pick **on** and run it. A test email arrives within a minute or two. Use the same page to turn alerts off.
+
+An app password opens the whole mailbox it belongs to, so a spare Gmail account is the safer sender. Google cancels app passwords when that account's main password changes.
+
+If an email can't be sent, the run is marked as failed after the site is published, and the next check tries again.
 
 ## Check the Workday employers from your Mac
 

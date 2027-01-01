@@ -75,6 +75,15 @@ function nothing() {
 export function showCompany(key) {
   $("skipped").checked = false; clearFilters(key);
 }
+/** Opens one job from a link, widening the filters if they hide it. */
+export function showJob(id) {
+  const job = state.jobs.find((one) => one.id === id || one.copies?.some((copy) => copy.id === id));
+  if (!job || job.link.same) return false;
+  if (!matches(job)) { $("skipped").checked = isSkipped(job); clearFilters(); }
+  state.shown = Math.max(state.shown, visible().indexOf(job) + 1); openJob(job.id); drawJobs();
+  document.querySelector(".row[aria-current=true]")?.scrollIntoView({ block: "center" });
+  return true;
+}
 function clearFilters(company = null) {
   $("search").value = ""; $("age").value = "999"; for (const id of ["fit", "visa", "from"]) $(id).value = "all";
   $("english").checked = false; state.country = "all"; state.company = company; restart();

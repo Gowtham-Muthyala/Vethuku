@@ -2,7 +2,7 @@
 import { $, DAY, ago, el, icon, logo, plural, setLogos, settings, toast } from "./core.js";
 import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, startTracker } from "./tracker.js";
 import { signIn, signOut } from "./lock.js";
-import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, startJobs, visitSummary } from "./jobs.js";
+import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, showJob, startJobs, visitSummary } from "./jobs.js";
 
 let meta = { jobs: [], sources: [] };
 
@@ -36,12 +36,15 @@ function drawBackupNote() {
   const last = settings.read("backup", null);
   $("backup-note").textContent = last ? `Last backup: ${ago(last)}. Clearing your browser data would erase the tracker.` : "Clearing your browser data would erase the tracker, so download a backup now and then.";
 }
+function drawAlertsNote() {
+  $("alerts-note").textContent = `${meta.alerts ? "On" : "Off"} at the last check. When on, each new strong match is emailed to you once. Choose the button, then Run workflow, and pick on or off.`;
+}
 function wire() {
   startTracker();
   for (const node of document.querySelectorAll("[data-go]")) node.addEventListener("click", () => go(node.dataset.go));
   for (const node of document.querySelectorAll("[data-open]")) node.addEventListener("click", () => {
     for (const open of document.querySelectorAll("dialog[open]")) open.close();
-    if (node.dataset.open === "sources-dialog") drawSources(); else { drawBackupNote(); $("goal-input").value = settings.read("goal", 20); }
+    if (node.dataset.open === "sources-dialog") drawSources(); else { drawBackupNote(); drawAlertsNote(); $("goal-input").value = settings.read("goal", 20); }
     $(node.dataset.open).showModal();
   });
   for (const dialog of document.querySelectorAll(".modal")) dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
@@ -64,16 +67,16 @@ function wire() {
 }
 async function start() {
   const data = await signIn(); // nothing below runs, and no tracker data is read, until this succeeds
-  const failed = !data; if (data) meta = data;
+  const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; // the link in an alert email
   for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
   wire(); await loadTracker(() => { relink(); drawGoal(); });
-  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(location.hash === "#tracker" ? "tracker" : "jobs");
+  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(location.hash === "#tracker" ? "tracker" : "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
   if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
   const fresh = newCount(), updated = new Date(meta.updated);
   $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Job finder` : "Job finder";
   $("checked").textContent = `Checked ${ago(updated)}`; $("source-alert").hidden = meta.sources.every((s) => s.ok);
   if (Date.now() - updated > DAY) toast("Jobs haven’t been checked for over a day. Look at GitHub Actions.");
-  if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; }
+  if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; $("alerts-change").href = `https://github.com/${meta.repository}/actions/workflows/alerts.yml`; $("alerts-change").hidden = false; }
   settings.write("lastVisit", meta.updated);
   if (allItems().length) navigator.storage?.persist?.();
 }

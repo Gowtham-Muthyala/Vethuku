@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["state/seen.json", "**.md"]
+    paths-ignore: ["state/seen.json", "state/alerts*.json", "**.md"]
 
 permissions:
-  contents: write # saves state/seen.json
+  contents: write # saves the state folder
   pages: write
   id-token: write
 
@@ -71,3 +71,19 @@ jobs:
       - name: Publish
         id: deploy
         uses: actions/deploy-pages@v4
+      - name: Email new strong matches # only when alerts are on. If this fails, the site is already published
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          SITE_EMAIL: ${{ secrets.SITE_EMAIL }}
+          SITE_CODE: ${{ secrets.SITE_CODE }}
+          ALERT_APP_PASSWORD: ${{ secrets.ALERT_APP_PASSWORD }}
+          ALERT_FROM: ${{ secrets.ALERT_FROM }}
+        run: python -m collector --email-matches
+      - name: Remember what was emailed
+        run: |
+          [ -f state/alerts_sent.json ] || exit 0
+          git add state/alerts_sent.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Update alert time"
+          git pull --rebase origin main
+          git push
