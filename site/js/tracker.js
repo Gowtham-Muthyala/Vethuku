@@ -48,10 +48,21 @@ const lacksResume = (item) => !item.resume && (item.status === "Applied" || item
 
 /** Moving to Applied fills in today's date and a reminder one week later, unless they are already set. */
 function stageChanges(item, status) {
-  const changes = { status };
+  const changes = { status, skipped: undefined };
   if (status === "Applied" && !item.applied) Object.assign(changes, { applied: isoDay(), next: item.next || "Follow up", nextDate: item.nextDate || isoDay(new Date(Date.now() + 7 * DAY)) });
   if (status === "Rejected") Object.assign(changes, { next: "", nextDate: "" });
   return changes;
+}
+/** Skipped jobs keep everything and leave the board. The Skipped filter shows them, and they can be put back. */
+function skipItem(item, on = true) {
+  const before = item, after = update(item, { skipped: on || undefined });
+  toast(on ? "Skipped" : "Back in To apply", () => { store({ ...before, updatedAt: Date.now() }); onChange(); drawTracker(); });
+  return after;
+}
+/** The advert with its title, company, location and link on top, or only those when no advert is saved. */
+function copyAdvert(item) {
+  const text = advertText(item), top = [item.role, item.company, item.location, item.url].filter(Boolean).join("\n");
+  copy(text ? `${top}\n\n${shownText(text)}` : top, text ? "Advert copied" : "Title and link copied. This job has no saved advert.");
 }
 export function moveItem(item, status) {
   if (item.status === status) return item;
@@ -113,7 +124,7 @@ export async function importData(text) {
     });
   } else throw new Error("unknown file");
   const wanted = incoming.filter((item) => !items.has(item.id) || items.get(item.id).updatedAt < item.updatedAt);
-  for (const item of wanted) { const had = items.get(item.id) || {}; for (const key of ["resume", "history", "rounds", "roundsTotal"]) if (had[key] && !item[key]) item[key] = had[key]; items.set(item.id, item); } // the Hub knows nothing about these
+  for (const item of wanted) { const had = items.get(item.id) || {}; for (const key of ["resume", "history", "rounds", "roundsTotal", "skipped"]) if (had[key] && !item[key]) item[key] = had[key]; items.set(item.id, item); } // the Hub knows nothing about these
   await database.put(wanted);
   if (data.jobfinderBackup && data.skipped) { settings.write("skipped", { ...settings.read("skipped", {}), ...data.skipped }); await saveShared(); }
   onChange(); drawTracker();
@@ -126,11 +137,11 @@ export async function exportBackup() {
 export function exportCsv() {
   const cell = (value) => { let text = String(value ?? ""); if (/^[=+\-@\t\r]/.test(text)) text = "'" + text; return `"${text.replace(/"/g, '""')}"`; };
   const rows = [["Company", "Role", "Stage", "Applied", "Days in stage", "Interviews", "Next step", "Next date", "Location", "Salary", "Contact", "Source", "Resume", "Link", "Notes"],
-    ...allItems().map((i) => [i.company, i.role, i.status, i.applied, daysInStage(i), roundLine(i), i.next, i.nextDate, i.location, i.salary, i.recruiter, isManual(i) ? "Added manually" : i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.resume?.name, i.url, i.notes])];
+    ...allItems().map((i) => [i.company, i.role, i.skipped ? "Skipped" : i.status, i.applied, daysInStage(i), roundLine(i), i.next, i.nextDate, i.location, i.salary, i.recruiter, isManual(i) ? "Added manually" : i.source && !i.id.startsWith("hub-") ? sourceName(i.source) : i.source, i.resume?.name, i.url, i.notes])];
   download(`job-tracker-${isoDay()}.csv`, "\ufeff" + rows.map((row) => row.map(cell).join(",")).join("\r\n"), "text/csv");
 }
 export function exportHub() {
-  const jobs = allItems().filter((item) => item.status === "To apply" && !item.id.startsWith("hub-"));
+  const jobs = allItems().filter((item) => item.status === "To apply" && !item.skipped && !item.id.startsWith("hub-"));
   if (!jobs.length) return toast("There are no new To apply jobs to send.");
   download(`found_jobs_${isoDay()}.json`, JSON.stringify(jobs.map((i) => ({ company: i.company, role: i.role, location: i.location, url: i.url, source: i.source ? sourceName(i.source) : "Vethuku", dateFound: isoDay(new Date(i.createdAt)), jd: advertText(i) })), null, 1));
 }
@@ -141,7 +152,7 @@ export function appliedThisWeek() {
   const today = new Date(startOfToday()), monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
   return allItems().filter((item) => item.applied && fromDay(item.applied) >= monday && fromDay(item.applied) <= today).length;
 }
-const isDue = (item) => !DONE.has(item.status) && item.nextDate && fromDay(item.nextDate) <= startOfToday();
+const isDue = (item) => !item.skipped && !DONE.has(item.status) && item.nextDate && fromDay(item.nextDate) <= startOfToday();
 export const dueCount = () => allItems().filter(isDue).length;
 
 // ---- 2e. Page ---------------------------------------------------------------
@@ -156,6 +167,7 @@ function statusLine(item) {
 function visible() {
   const words = $("tracker-search").value.toLowerCase().split(/\s+/).filter(Boolean);
   return allItems().filter((item) => {
+    if (!item.skipped !== (view.filter !== "skipped")) return false;
     if (view.filter === "due" && !isDue(item)) return false;
     if (view.filter === "manual" && !isManual(item)) return false;
     if (view.filter === "bare" && !lacksResume(item)) return false;
@@ -165,18 +177,27 @@ function visible() {
   });
 }
 export function drawTracker() {
-  const every = allItems(), count = (stage) => every.filter((item) => item.status === stage).length;
+  const all = allItems(), every = all.filter((item) => !item.skipped), skipped = all.length - every.length, count = (stage) => every.filter((item) => item.status === stage).length;
   $("tracker-summary").textContent = every.length ? `${count("Applied")} waiting for a reply, ${count("Interviewing")} interviewing, ${count("Rejected")} rejected` : "";
   for (const node of document.querySelectorAll("[data-layout]")) node.setAttribute("aria-pressed", String(node.dataset.layout === view.layout));
-  const chips = [["all", "All", every.length], ["due", "Needs action", dueCount()], ["bare", "No resume", every.filter(lacksResume).length], ...(every.some(isManual) ? [["manual", "Added manually", every.filter(isManual).length]] : []), ...(view.layout === "table" ? STAGES.map((stage) => [stage, stage, count(stage)]) : [])];
+  const chips = [["all", "All", every.length], ["due", "Needs action", dueCount()], ["bare", "No resume", every.filter(lacksResume).length], ...(every.some(isManual) ? [["manual", "Added manually", every.filter(isManual).length]] : []), ...(skipped ? [["skipped", "Skipped", skipped]] : []), ...(view.layout === "table" ? STAGES.map((stage) => [stage, stage, count(stage)]) : [])];
   if (!chips.some(([key]) => key === view.filter)) view.filter = "all";
-  $("tracker-chips").replaceChildren(...(every.length ? chips : []).map(([key, label, n]) => el("button", { type: "button", "aria-pressed": String(view.filter === key), onclick: () => { view.filter = key; drawTracker(); } }, label, el("b", {}, String(n)))));
+  $("tracker-chips").replaceChildren(...(all.length ? chips : []).map(([key, label, n]) => el("button", { type: "button", "aria-pressed": String(view.filter === key), onclick: () => { view.filter = key; drawTracker(); } }, label, el("b", {}, String(n)))));
   if ($("page-tracker").hidden) return;
   const list = visible();
-  if (!every.length) return $("tracker-body").replaceChildren(emptyBox("Your tracker is empty", "Save a job from the Jobs page, or bring in the list from your Job Hunt Hub.", el("p", { class: "row-btns" }, button("Bring in my Hub", "upload", () => $("data-dialog").showModal(), { class: "btn primary" }), button("Add a job", "plus", () => openItem()))));
+  if (!all.length) return $("tracker-body").replaceChildren(emptyBox("Your tracker is empty", "Save a job from the Jobs page, or bring in the list from your Job Hunt Hub.", el("p", { class: "row-btns" }, button("Bring in my Hub", "upload", () => $("data-dialog").showModal(), { class: "btn primary" }), button("Add a job", "plus", () => openItem()))));
   $("tracker-body").replaceChildren(list.length || view.layout === "board" ? (view.layout === "board" ? board(list) : table(list)) : emptyBox("Nothing matches", "Try another word or choose All."));
 }
 const ring = (item) => { const from = item.fit ? item : liveScores.get(item.id); return from ? scoreRing(from.score, from.fit, "small") : ""; };
+/** Copy and skip on a To apply card, so the job doesn't have to be opened. */
+function quick(item) {
+  const name = `${item.role || "No title"} at ${item.company}`, tool = (label, picture, onclick) => el("button", { type: "button", class: "icon-btn", title: label, "aria-label": `${label}: ${name}`, onclick }, icon(picture));
+  const leave = (event) => {
+    const card = event.currentTarget.closest(".card"), next = (card.nextElementSibling || card.previousElementSibling)?.dataset.id;
+    skipItem(items.get(item.id), !item.skipped); [...document.querySelectorAll(".card")].find((one) => one.dataset.id === next)?.querySelector(".card-foot .icon-btn:last-child")?.focus({ preventScroll: true });
+  };
+  return el("span", { class: "quick" }, tool("Copy advert", "copy", () => copyAdvert(item)), item.skipped ? tool("Put back", "check", leave) : tool("Skip", "eye-off", leave));
+}
 function board(list) {
   return el("div", { class: "board" }, STAGES.map((stage) => {
     const cards = list.filter((item) => item.status === stage).sort((a, b) => (isDue(b) - isDue(a)) || b.updatedAt - a.updatedAt), limit = view.more[stage] || 20;
@@ -185,9 +206,9 @@ function board(list) {
       ondragleave: (event) => { if (!column.contains(event.relatedTarget)) column.classList.remove("over"); },
       ondrop: (event) => { event.preventDefault(); column.classList.remove("over"); const item = items.get(event.dataTransfer.getData("text/plain")); if (item) moveItem(item, stage); },
     }, el("h2", {}, stage, el("b", {}, String(cards.length))),
-    el("div", { class: "cards" }, cards.slice(0, limit).map((item) => el("button", { type: "button", class: "card", draggable: "true", onclick: () => openItem(item.id),
+    el("div", { class: "cards" }, cards.slice(0, limit).map((item) => el("article", { class: "card", draggable: "true", "data-id": item.id,
       ondragstart: (event) => { event.dataTransfer.setData("text/plain", item.id); event.dataTransfer.effectAllowed = "move"; } },
-      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("strong", {}, item.role || "No title"), el("span", { class: "meta" }, statusLine(item), item.status === "Interviewing" && el("span", {}, icon("list"), roundLine(item) || (daysInStage(item) === null ? "Add the interview rounds" : `Interviewing for ${plural(daysInStage(item), "day")}`)), item.resume && el("span", {}, icon("file-text"), "Resume attached"), isManual(item) && el("span", {}, icon("plus"), "Added manually")))),
+      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("button", { type: "button", class: "card-open", onclick: () => openItem(item.id) }, item.role || "No title"), el("div", { class: "card-foot" }, el("span", { class: "meta" }, statusLine(item), item.status === "Interviewing" && el("span", {}, icon("list"), roundLine(item) || (daysInStage(item) === null ? "Add the interview rounds" : `Interviewing for ${plural(daysInStage(item), "day")}`)), item.resume && el("span", {}, icon("file-text"), "Resume attached"), isManual(item) && el("span", {}, icon("plus"), "Added manually")), stage === "To apply" && quick(item)))),
     cards.length > limit && button(`Show ${Math.min(20, cards.length - limit)} more`, null, () => { view.more[stage] = limit + 20; drawTracker(); }),
     !cards.length && el("p", { class: "soft none" }, { "To apply": "Save jobs to line them up here.", Applied: "Nothing waiting for a reply.", Interviewing: "Move a job here when they invite you.", Offer: "This is the goal.", Rejected: "None so far." }[stage])));
     return column;
@@ -229,11 +250,12 @@ export function openItem(id) {
     dialog.replaceChildren(...[
       el("header", { class: details?.fit ? "scored" : "" }, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), !fresh && from && el("p", { class: "soft from" }, icon(isManual(item) ? "plus" : "globe"), from)),
         details?.fit && scoreRing(details.score, details.fit, "small"), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, icon("x"))),
-      el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage), onclick: () => { if (fresh) keep(stageChanges(item, stage)); else item = moveItem(item, stage); draw(); } }, stage))),
+      el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage && !item.skipped), onclick: () => { if (fresh) keep(stageChanges(item, stage)); else item = moveItem(item, stage); draw(); } }, stage))),
       !fresh && el("div", { class: "row-btns" }, link && el("a", { class: "btn" + (item.status === "To apply" ? " primary" : ""), href: link, target: "_blank", rel: "noopener noreferrer" }, icon("external-link"), item.status === "To apply" ? "Apply now" : "Open advert"),
         item.status !== "To apply" && button("Ready for a call", "phone", () => openBrief(items.get(item.id)), { class: "btn primary" }),
+        item.status === "To apply" && button(item.skipped ? "Put back" : "Skip", item.skipped ? "check" : "eye-off", () => { item = skipItem(item, !item.skipped); dialog.close(); }),
         saved && button("Unsave", "bookmark", remove),
-        text && button("Copy advert", "copy", () => copy(`${item.role}\n${item.company}\n${item.location}\n${item.url}\n\n${shownText(text)}`))),
+        text && button("Copy advert", "copy", () => copyAdvert(item))),
       !fresh && timeline(item, (changes, done) => { const before = item, top = dialog.scrollTop; item = update(item, changes); draw(); dialog.scrollTop = top; if (done) toast(done, () => { store({ ...before, updatedAt: Date.now() }); item = items.get(item.id); onChange(); drawTracker(); draw(); }); }),
       !fresh && resumeSection(item, () => { item = items.get(item.id); draw(); }),
       el("form", { class: "fields", onsubmit: (event) => { event.preventDefault(); if (fresh) add(); } },
