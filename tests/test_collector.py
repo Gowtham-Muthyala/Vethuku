@@ -18,7 +18,7 @@ from collector.logos import _own_domain, advert_domains, collect_logos, image_ty
 from collector.net import FetchError
 from collector.places import countries_in
 from collector.sources import parse_date
-from collector.scoring import assess, local_language, title_matches, visa_status
+from collector.scoring import assess, local_language, title_matches, visa_status, worth_reading
 
 NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +53,17 @@ class Scoring(unittest.TestCase):
         for title in ["Java Developer", "Junior Python Developer", "Software Engineering Intern", "Engineering Manager", "Senior iOS Engineer", "DevOps Engineer",
                       "Sales Engineer", "Site Reliability Engineer", "Marketing Lead", "Go Developer", "QA Automation Engineer", "Mechanical Engineer"]:
             self.assertFalse(title_matches(title), title)
+
+    def test_any_job_that_mentions_python_is_kept(self):
+        for title in ["Solutions Engineer", "Risk Analyst", "DevOps Engineer", "Engineering Manager", "Internal Tools Developer", "Data Scientist"]:
+            self.assertTrue(worth_reading(title), title)
+        for title in ["Software Engineering Intern", "Werkstudent Data", "PhD Internship", "Trainee Developer"]:
+            self.assertFalse(worth_reading(title), title)
+        text = "Requirements\nStrong Python and SQL\nDocker and AWS\nWe build pricing tools in Python. Python everywhere."
+        usual, other = assess("Data Engineer", text), assess("Account Director", text)
+        self.assertEqual(usual["score"] - other["score"], 25)
+        self.assertIn("Job title is outside your usual roles", other["watch"])
+        self.assertIsNone(assess("Risk Analyst", "Excel and VBA"))
 
     def test_visa(self):
         for text in ["We offer visa sponsorship and relocation.", "Visa support provided", "We can sponsor Skilled Worker visas", "Happy to sponsor"]:
@@ -111,7 +122,7 @@ class Readers(unittest.TestCase):
         row = lambda i, title, place, age: {"id": i, "title": title, "location": {"name": place}, "first_published": day(age), "content": JD.replace("<", "&lt;"), "absolute_url": f"https://x.io/{i}"}
         jobs = self.read({"name": "A", "system": "greenhouse", "id": "a"}, [("boards-api", {"jobs": [
             row(1, "Python Engineer", "London", 2), row(2, "Python Engineer", "New York", 2), row(3, "Python Engineer", "London", 200), row(4, "Chef", "London", 1), row(5, "Python Developer", "London", 100)]})])
-        self.assertEqual([j["ref"] for j in jobs], ["1", "5"])
+        self.assertEqual([j["ref"] for j in jobs], ["1", "4", "5"])  # the advert mentions Python, so the unusual title stays
         self.assertIn("<p>Build", jobs[0]["jd"])
 
     def test_lever_and_ashby(self):
@@ -223,6 +234,25 @@ class Pacing(unittest.TestCase):
             self.assertEqual((opened(), again[0][0][0]["jd"]), (2, first[0][0][0]["jd"]))
             check(NOW + timedelta(days=9))
             self.assertEqual(opened(), 4)  # read again after a week, in case the advert was edited
+
+    def test_unlikely_titles_are_opened_a_few_at_a_time(self):
+        titles = ["Risk Analyst"] * 5 + ["Python Developer"]
+        listing = {"total": 6, "jobPostings": [{"title": title, "externalPath": f"/job/London/R{n}", "locationsText": "London", "postedOn": "Posted Today"} for n, title in enumerate(titles)]}
+        reply = lambda url, **_: listing if url.endswith("/jobs") else {"jobPostingInfo": {"title": titles[int(url[-1])], "location": "London", "startDate": "2026-12-30", "jobReqId": url[-2:], "jobDescription": JD}}
+        company = {"name": "W", "system": "workday", "host": "w.wd3.myworkdayjobs.com", "site": "S"}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sources, "fetch_json", reply):
+            counts = []
+            for when in (NOW, NOW + timedelta(hours=10), NOW + timedelta(hours=20)):
+                opened = pipeline.Opened(Path(folder) / "w.json", when)
+                jobs = list(sources.workday(company, {**sources.make_options({**SETTINGS, "workday_extra": 2}, when), "opened": opened}))
+                opened.save(); counts.append(len(jobs)); self.assertIn("Python Developer", [job["title"] for job in jobs])
+        self.assertEqual(counts, [3, 5, 6])
+
+    def test_every_source_has_a_career_link(self):
+        for company in json.loads((ROOT / "config/companies.json").read_text("utf-8")):
+            self.assertTrue(pipeline.web_link(sources.career_link(company)), company)
+        for place in json.loads((ROOT / "config/platforms.json").read_text("utf-8")):
+            self.assertTrue(place["why"] and all(pipeline.web_link(url) for _, url in place["links"]), place)
 
 
 class Certificates(unittest.TestCase):

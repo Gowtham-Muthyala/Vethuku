@@ -21,13 +21,14 @@ from .net import BUSY, PACES, FetchError, fetch_bytes
 from .places import countries_in
 from .opened import Opened
 from .scoring import assess, rules
-from .sources import NEEDS_KEYS, READERS, make_options, parse_date
+from .sources import NEEDS_KEYS, READERS, career_link, make_options, parse_date
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENCY = re.compile(r"recruit|staffing|randstad|\bhays\b|sthree|computer futures|michael page|robert (half|walters)|experis|manpower|"
                     r"adecco|harnham|hudson|talent|headhunt|personal(dienst|berat)|consult(ing)? partners|\bjobs?\b|akkodis|"
                     r"huxley|progressive|oxford knight|anson mccade|la fosse|nigel frank|tenth revolution|client server|understanding recruitment", re.I)
 OPEN_FEEDS = {"arbeitnow", "reed", "adzuna"}
+KEY_PAGES = {"reed": "https://www.reed.co.uk/developers/jobseeker", "adzuna": "https://developer.adzuna.com/"}
 SAME_TEXT = 0.9  # how much of two adverts must match before they count as one opening
 
 
@@ -290,6 +291,8 @@ def main(now=None, arguments=()):
     if not settings or not companies:
         print("config/settings.json or config/companies.json is missing or not valid JSON")
         return 1
+    links = {source_key(c): career_link(c) for c in companies}
+    waiting = [{"name": c["name"], "url": KEY_PAGES[c["system"]]} for c in companies if not all(os.environ.get(k) for k in NEEDS_KEYS.get(c["system"], []))]
     companies = [c for c in companies if all(os.environ.get(k) for k in NEEDS_KEYS.get(c["system"], []))]
     seen, output, extra = read_json(ROOT / "state/seen.json", {}), ROOT / "site/data/jobs.bin", ROOT / "state/extra.bin"
     workday = [c for c in companies if c["system"] == "workday"]
@@ -319,8 +322,11 @@ def main(now=None, arguments=()):
 
     jobs, health = [job for found, _ in results for job in found], [status for _, status in results]
     jobs = remove_duplicates([job for job in jobs if still_wanted(job, settings, now)])
-    jobs.sort(key=lambda job: (freshness(job)[:10], job["score"]), reverse=True)
-    jobs = jobs[:settings["max_jobs"]]
+    newest = lambda job: (freshness(job)[:10], job["score"])
+    jobs = sorted(jobs, key=lambda job: (job["fit"] != "stretch", *newest(job)), reverse=True)[:settings["max_jobs"]]  # over the limit, weak and old ones go first
+    jobs.sort(key=newest, reverse=True)
+    for status in health:
+        status["url"] = links.get(status["key"], "")
 
     keep_from = (now - timedelta(days=240)).isoformat()
     live = {job["id"] for job in jobs}
@@ -331,7 +337,7 @@ def main(now=None, arguments=()):
     logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
     shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
     data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown, "rules": rules(), "sync": sync_setup()}
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "platforms": read_json(ROOT / "config/platforms.json", []), "waiting": waiting, "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown, "rules": rules(), "sync": sync_setup()}
     write_locked(output, data, email, code, data["repository"])
     print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0

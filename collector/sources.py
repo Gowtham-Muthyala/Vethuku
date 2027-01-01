@@ -16,7 +16,7 @@ from .dates import add_real_dates
 from .net import FetchError, fetch_bytes, fetch_json
 from .pages import job_body, job_rows
 from .places import countries_in, is_vague
-from .scoring import title_matches
+from .scoring import PYTHON, title_matches, worth_reading
 
 UTC = timezone.utc
 
@@ -60,7 +60,7 @@ def greenhouse(company, options):
     for job in data["jobs"]:
         places = [(job.get("location") or {}).get("name") or ""]
         posted = parse_date(job.get("first_published") or job.get("updated_at"))
-        if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
+        if worth_reading(job["title"]) and countries_in(*places) and recent(posted, options):
             yield {"ref": str(job["id"]), "title": job["title"], "places": places, "posted": posted,
                    "html": job.get("content"), "url": job["absolute_url"], "apply": job["absolute_url"]}
 
@@ -71,7 +71,7 @@ def lever(company, options):
         groups = job.get("categories") or {}
         places = groups.get("allLocations") or [groups.get("location") or ""]
         posted = parse_date(job.get("createdAt"))
-        if not (title_matches(job["text"]) and countries_in(*places) and recent(posted, options)):
+        if not (worth_reading(job["text"]) and countries_in(*places) and recent(posted, options)):
             continue
         body = (job.get("description") or "") + "".join(
             f"<h4>{part.get('text', '')}</h4><ul>{part.get('content', '')}</ul>" for part in job.get("lists") or []
@@ -96,7 +96,7 @@ def ashby(company, options):
         places = [main] + [x.get("location") or "" for x in job.get("secondaryLocations") or []]
         posted = parse_date(job.get("publishedAt"))
         if job.get("isListed") is False or not (
-                title_matches(job["title"]) and countries_in(*places) and recent(posted, options)):
+                worth_reading(job["title"]) and countries_in(*places) and recent(posted, options)):
             continue
         yield {"ref": job["id"], "title": job["title"], "places": places, "posted": posted,
                "html": job.get("descriptionHtml") or job.get("descriptionPlain"), "url": job["jobUrl"],
@@ -118,7 +118,7 @@ def workday(company, options):
             break
         for row in rows:
             path, place = row.get("externalPath"), row.get("locationsText") or ""
-            if not path or not title_matches(row.get("title") or "") or not _posted_recently(row.get("postedOn"), options):
+            if not path or not worth_reading(row.get("title") or "") or not _posted_recently(row.get("postedOn"), options):
                 continue
             # Office names such as "Glasgow Campus" match directly; "3 Locations" needs the full advert.
             if countries_in(place) or is_vague(place) or countries_in(path.split("/")[2].replace("-", " ")):
@@ -126,6 +126,15 @@ def workday(company, options):
         offset += 20
 
     opened = options.get("opened")  # adverts this Mac already has, so each one is downloaded once and not at every check
+
+    # Likely titles first. The others are opened a few at a time, so Workday isn't flooded, and the rest follow at later checks.
+    spare, chosen = options.get("workday_extra", 60), []
+    for path, row in sorted(found.items(), key=lambda item: not title_matches(item[1].get("title") or "")):
+        if not title_matches(row.get("title") or "") and not (opened and opened.get(base + path)):
+            if spare <= 0:
+                continue
+            spare -= 1
+        chosen.append(path)
 
     def load(path):
         info = (opened.get(base + path) if opened else None) or fetch_json(base + path)["jobPostingInfo"]
@@ -141,7 +150,7 @@ def workday(company, options):
                 "posted": parse_date(info.get("startDate")), "html": info.get("jobDescription"),
                 "url": url, "apply": url, "workplace": info.get("remoteType")}
 
-    yield from details(found, load)
+    yield from details(chosen, load)
 
 
 def _posted_recently(label, options):
@@ -167,7 +176,7 @@ def oracle(company, options):
             others = row.get("secondaryLocations") or []
             places = [row.get("PrimaryLocation") or ""] + [x.get("Name") or "" for x in others]
             codes = countries_in(row.get("PrimaryLocationCountry") or "", *(x.get("CountryCode") or "" for x in others))
-            if codes and title_matches(row["Title"]) and recent(parse_date(row.get("PostedDate")), options):
+            if codes and worth_reading(row["Title"]) and recent(parse_date(row.get("PostedDate")), options):
                 found[row["Id"]] = (row, places, codes)
         oldest = parse_date(rows[-1].get("PostedDate")) if rows else None
         if len(rows) < 100 or (oldest and oldest < options["cutoff"]):
@@ -197,7 +206,7 @@ def smartrecruiters(company, options):
         rows = page.get("content") or []
         for row in rows:
             place = row.get("location") or {}
-            if (title_matches(row["name"]) and countries_in((place.get("country") or "").upper())
+            if (worth_reading(row["name"]) and countries_in((place.get("country") or "").upper())
                     and recent(parse_date(row.get("releasedDate")), options)):
                 found[row["id"]] = row
         offset += 100
@@ -224,7 +233,7 @@ def workable(company, options):
         spots = job.get("locations") or [{"city": job.get("city"), "country": job.get("country")}]
         places = [", ".join(x for x in (spot.get("city"), spot.get("country")) if x) for spot in spots]
         posted = parse_date(job.get("published_on") or job.get("created_at"))
-        if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
+        if worth_reading(job["title"]) and countries_in(*places) and recent(posted, options):
             yield {"ref": job["shortcode"], "title": job["title"], "places": places, "posted": posted, "html": job.get("description"),
                    "url": job["url"], "apply": job["url"], "workplace": "Remote" if job.get("telecommuting") else ""}
 
@@ -243,7 +252,7 @@ def successfactors(company, options):
             found.update(fresh)
             if not fresh or len(rows) < 25:
                 break
-    wanted = {url: row for url, row in found.items() if title_matches(row[0]) and countries_in(row[1])}
+    wanted = {url: row for url, row in found.items() if worth_reading(row[0]) and countries_in(row[1])}
 
     def load(url):
         title, place = wanted[url]
@@ -265,7 +274,7 @@ def arbeitnow(company, options):
         rows = fetch_json("https://www.arbeitnow.com/api/job-board-api", params={"page": page_number}).get("data") or []
         for job in rows:
             posted, places = parse_date(job.get("created_at")), [job.get("location") or ""]
-            if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
+            if worth_reading(job["title"]) and PYTHON.search(f"{job['title']} {job.get('description') or ''}") and countries_in(*places) and recent(posted, options):
                 found.append({"ref": job["slug"], "company": job["company_name"], "title": job["title"], "places": places,
                        "posted": posted, "html": job.get("description"), "url": job["url"], "apply": job["url"],
                        "workplace": "Remote" if job.get("remote") else ""})
@@ -284,7 +293,7 @@ def reed(company, options):
             "keywords": "python", "resultsToTake": 100, "resultsToSkip": skip, "postedByDirectEmployer": "true"}).get("results") or []
         for row in rows:
             posted = _uk_date(row.get("date"))
-            if title_matches(row["jobTitle"]) and recent(posted, options):
+            if worth_reading(row["jobTitle"]) and recent(posted, options):
                 found[row["jobId"]] = (row, posted)
         if len(rows) < 100:
             break
@@ -316,11 +325,11 @@ def adzuna(company, options):
                 **keys, "what": "python", "results_per_page": 50, "sort_by": "date",
                 "max_days_old": options["max_age_days"]}).get("results") or []
             for job in rows:
-                if title_matches(job["title"]):
+                if worth_reading(job["title"]):
                     yield {"ref": str(job["id"]), "company": (job.get("company") or {}).get("display_name") or "Not named",
                            "title": re.sub(r"<[^>]+>", "", job["title"]), "posted": parse_date(job.get("created")),
                            "places": [(job.get("location") or {}).get("display_name") or ""], "countries": [code.upper()],
-                           "html": job.get("description"), "url": job["redirect_url"], "apply": job["redirect_url"], "partial": True}
+                           "html": f"{job.get('description') or ''}<p>Adzuna shows only the start of this advert. It matched your search for Python.</p>", "url": job["redirect_url"], "apply": job["redirect_url"], "partial": True}
             if len(rows) < 50:
                 break
 
@@ -330,7 +339,15 @@ READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": 
 NEEDS_KEYS = {"reed": ["REED_API_KEY"], "adzuna": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]}
 
 
+def career_link(company):
+    """The page a person would open to see this employer's jobs, searching for Python where the site allows it in the link."""
+    name, host = company.get("id") or "", company.get("host") or ""
+    return {"greenhouse": f"https://boards.greenhouse.io/{name}", "lever": f"https://jobs.lever.co/{name}", "ashby": f"https://jobs.ashbyhq.com/{name}", "workable": f"https://apply.workable.com/{name}/",
+            "smartrecruiters": f"https://careers.smartrecruiters.com/{name}?search=python", "workday": f"https://{host}/{company.get('site')}?q=python", "oracle": f"https://{host}/hcmUI/CandidateExperience/en/sites/{company.get('site')}/jobs?keyword=python",
+            "successfactors": (company.get("pages") or [""])[0], "arbeitnow": "https://www.arbeitnow.com/", "reed": "https://www.reed.co.uk/jobs/python-jobs", "adzuna": "https://www.adzuna.co.uk/search?q=python"}[company["system"]]
+
+
 def make_options(settings, now, open_feed=False):
     """A company's own site lists only open jobs, so older ones still count. Job boards go stale sooner."""
     days = settings["job_board_age_days" if open_feed else "company_age_days"]
-    return {"cutoff": now - timedelta(days=days), "max_age_days": days, "workday_limit": settings["workday_limit"]}
+    return {"cutoff": now - timedelta(days=days), "max_age_days": days, "workday_limit": settings["workday_limit"], "workday_extra": settings.get("workday_extra", 60)}

@@ -39,6 +39,15 @@ def title_matches(title):
     return not any(pattern.search(title) for pattern in _LANGUAGE_RE.values())
 
 
+STUDENT = re.compile(r"\bintern(ship)?s?\b|\bapprentice|\btrainee|werkstudent|working student|\bstudent|praktik(um|ant)|industrial placement|\bph\.?d\b|new grad|graduate (program|scheme)|summer (analyst|associate)", I)
+_OUTSIDE = re.compile(rf"^(?!.*(?:{ROLE.pattern}))|(?:{TITLE_BLOCK.pattern})", I)
+
+
+def worth_reading(title):
+    """Any job can mention Python, so only student jobs are left out by title. assess() then drops adverts without the word."""
+    return not STUDENT.search(title)
+
+
 # ---- 4b. Visa and language checks ----------------------------------------
 _NO_VISA = re.compile(
     r"(unable|not able|cannot|can ?not|can't|can’t|(do|does|will|is|are) not|won't|won’t|don't|don’t|\bno\b|not (currently )?(offer|provid)\w*)"
@@ -144,7 +153,7 @@ _YEARS = re.compile(r"\b(1[0-9])\s*\+?\s*(?:or more )?years?[^.\n]{0,40}(experie
 _CLEARANCE = re.compile(r"\b(sc|dv|security) clear(ed|ance)\b", I)
 _SENIOR = re.compile(r"\b(principal|distinguished|staff|senior lead|sr\.? lead|snr\.? lead)\b", I)
 FLAGS = [(10, "Trading-desk background", _DESK, "text"), (15, "Running infrastructure is part of the job", _BUILDS_INFRA, "text"), (8, "Asks for 10+ years", _YEARS, "text"),
-         (30, "Security clearance", _CLEARANCE, "text"), (8, "Very senior title", _SENIOR, "title")]
+         (30, "Security clearance", _CLEARANCE, "text"), (8, "Very senior title", _SENIOR, "title"), (25, "Job title is outside your usual roles", _OUTSIDE, "title")]
 
 
 def about_the_work(pattern, text):

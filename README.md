@@ -129,7 +129,16 @@ To add a company, open one of its adverts and look at the address:
 
 ## Optional: more job boards
 
-Reed (UK) and Adzuna (UK, Germany, Netherlands) offer free API keys at `reed.co.uk/developers` and `developer.adzuna.com`. Add them under **Settings > Secrets and variables > Actions** as `REED_API_KEY`, `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`. Without keys, these two are skipped. Never put a key in a file here.
+Reed (UK) and Adzuna (UK, Germany, Netherlands) offer free API keys. Until a key is there they are listed under **Ready to connect** in Sources.
+
+1. Reed: sign up at `reed.co.uk/developers/jobseeker`. Add the key under **Settings > Secrets and variables > Actions** as `REED_API_KEY`.
+2. Adzuna: register at `developer.adzuna.com`. Add the two values as `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
+
+Never put a key in a file here. LinkedIn, Indeed, Xing, StepStone and similar sites don't allow or offer automatic reading, so `config/platforms.json` holds a ready-made Python search for each.
+
+## Which jobs are kept
+
+Every job in your countries whose advert mentions Python at least once, except internships and student jobs. Jobs outside the usual titles lose 25 points, so they stay below the strong matches. Choose **Any fit** on the Jobs page to see all of them.
 
 ## Run it on your computer
 

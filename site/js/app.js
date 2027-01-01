@@ -1,5 +1,5 @@
 /* Part 4: start-up, page switching, dialogs. */
-import { $, DAY, ago, el, icon, logo, plural, setLogos, setTheme, settings, toast } from "./core.js";
+import { $, DAY, ago, el, icon, logo, plural, setLogos, setTheme, settings, toast, webLink } from "./core.js";
 import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, keepPosted, loadTracker, reloadTracker, startTracker } from "./tracker.js";
 import { drawResumes, loadResumes, reloadResumes, startResumes } from "./resumes.js";
 import { drawDaily, tickDaily } from "./daily.js";
@@ -28,14 +28,18 @@ function drawGoal() {
 function drawSources() {
   const open = new Map(); for (const job of meta.jobs) open.set(job.sourceKey, (open.get(job.sourceKey) || 0) + 1);
   const name = (s) => el("span", { class: "with-logo" }, logo(s.name, "small"), el("span", {}, s.name, (s.problem || s.why) && el("small", {}, s.problem || s.why)));
+  const outside = (url, label, text) => webLink(url) && el("a", { class: text ? "place" : "icon-btn", href: url, target: "_blank", rel: "noopener noreferrer", title: label, "aria-label": label }, text || icon("external-link"));
+  const site = (s) => outside(s.url, `Open the career site: ${s.name}`);
   const group = (title, note, rows) => rows.length > 0 && el("section", {}, el("h3", {}, `${title} (${rows.length})`), el("p", { class: "soft" }, note), el("ul", { class: "sources" }, rows));
   const working = meta.sources.filter((s) => s.ok), failed = meta.sources.filter((s) => !s.ok), some = working.filter((s) => open.get(s.key)).sort((x, y) => open.get(y.key) - open.get(x.key));
   $("sources-note").textContent = !meta.sources.length ? "No check has finished yet." : `${working.length} of ${meta.sources.length} sources answered in the last check.`;
   $("sources-list").replaceChildren(...[
-    group("Need attention", "These didn’t answer. Any jobs found earlier stay on the site.", failed.map((s) => el("li", {}, name(s), el("span", { class: "due" }, /slow down/.test(s.problem) ? "Busy" : "No answer")))),
-    group("With matching jobs", "Choose one to see all its open jobs.", some.map((s) => el("li", {}, el("button", { type: "button", onclick: () => { $("sources-dialog").close(); go("jobs"); showCompany(s.key); } }, name(s), el("b", {}, String(open.get(s.key))))))),
-    group("Nothing suitable right now", "Checked and working, with no open Python job in your five countries that passes the title filter.", working.filter((s) => !open.get(s.key)).map((s) => el("li", {}, name(s)))),
-    group("Check these yourself", "These career sites can’t be read automatically, so search them directly.", (meta.byHand || []).map((s) => el("li", {}, el("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, name(s), icon("external-link"))))),
+    group("Job platforms to search yourself", "These don’t allow or offer automatic reading. Each link opens a Python search there. Use Add a job to bring one here.", (meta.platforms || []).map((s) => el("li", { class: "platform" }, name(s), el("span", { class: "places" }, s.links.map(([place, url]) => outside(url, `Search ${s.name} for Python, ${place}`, place)))))),
+    group("Ready to connect", "These give free keys for job searches. Add the key on GitHub as the README explains, and they join the next check.", (meta.waiting || []).map((s) => el("li", {}, name(s), outside(s.url, `Get a free key from ${s.name}`, "Get a free key")))),
+    group("Need attention", "These didn’t answer. Any jobs found earlier stay on the site.", failed.map((s) => el("li", {}, name(s), el("span", { class: "due" }, /slow down/.test(s.problem) ? "Busy" : "No answer"), site(s)))),
+    group("With matching jobs", "Choose one to see all its open jobs, or the icon to open its career site.", some.map((s) => el("li", {}, el("button", { type: "button", onclick: () => { $("sources-dialog").close(); go("jobs"); showCompany(s.key); } }, name(s), el("b", {}, String(open.get(s.key)))), site(s)))),
+    group("Nothing suitable right now", "Checked and working, with no open job in your five countries that mentions Python.", working.filter((s) => !open.get(s.key)).map((s) => el("li", {}, name(s), site(s)))),
+    group("Employers to check yourself", "These career sites can’t be read automatically, so search them directly.", (meta.byHand || []).map((s) => el("li", {}, name(s), site(s)))),
   ].filter(Boolean));
 }
 function drawBackupNote() {

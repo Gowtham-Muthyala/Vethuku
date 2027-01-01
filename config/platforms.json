@@ -1,0 +1,104 @@
+[
+  {
+    "name": "LinkedIn",
+    "why": "Its rules ban automated reading. Opens this week’s jobs, newest first.",
+    "links": [
+      [
+        "UK",
+        "https://www.linkedin.com/jobs/search/?keywords=python&location=United+Kingdom&f_TPR=r604800&sortBy=DD"
+      ],
+      [
+        "Germany",
+        "https://www.linkedin.com/jobs/search/?keywords=python&location=Germany&f_TPR=r604800&sortBy=DD"
+      ],
+      [
+        "Ireland",
+        "https://www.linkedin.com/jobs/search/?keywords=python&location=Ireland&f_TPR=r604800&sortBy=DD"
+      ],
+      [
+        "Netherlands",
+        "https://www.linkedin.com/jobs/search/?keywords=python&location=Netherlands&f_TPR=r604800&sortBy=DD"
+      ],
+      [
+        "Japan",
+        "https://www.linkedin.com/jobs/search/?keywords=python&location=Japan&f_TPR=r604800&sortBy=DD"
+      ]
+    ]
+  },
+  {
+    "name": "Indeed",
+    "why": "A security check stops automated readers.",
+    "links": [
+      [
+        "UK",
+        "https://uk.indeed.com/jobs?q=python&sort=date"
+      ],
+      [
+        "Germany",
+        "https://de.indeed.com/jobs?q=python&sort=date"
+      ],
+      [
+        "Ireland",
+        "https://ie.indeed.com/jobs?q=python&sort=date"
+      ],
+      [
+        "Netherlands",
+        "https://nl.indeed.com/jobs?q=python&sort=date"
+      ],
+      [
+        "Japan",
+        "https://jp.indeed.com/jobs?q=python&sort=date"
+      ]
+    ]
+  },
+  {
+    "name": "Xing",
+    "why": "No open job feed found. Mostly Germany.",
+    "links": [
+      [
+        "Germany",
+        "https://www.xing.com/jobs/search?keywords=python"
+      ]
+    ]
+  },
+  {
+    "name": "StepStone",
+    "why": "Its rules limit automated readers, and it may refuse to open from some places.",
+    "links": [
+      [
+        "Germany",
+        "https://www.stepstone.de/jobs/python"
+      ]
+    ]
+  },
+  {
+    "name": "Bundesagentur für Arbeit",
+    "why": "The German job agency. It has no official feed.",
+    "links": [
+      [
+        "Germany",
+        "https://www.arbeitsagentur.de/jobsuche/suche?angebotsart=1&was=python"
+      ]
+    ]
+  },
+  {
+    "name": "eFinancialCareers",
+    "why": "Finance jobs, many through recruiters. No open job feed found.",
+    "links": [
+      [
+        "UK",
+        "https://www.efinancialcareers.co.uk/jobs/python"
+      ]
+    ]
+  },
+  {
+    "name": "TokyoDev",
+    "why": "English-friendly jobs in Japan. Shows which ones accept applicants from abroad.",
+    "links": [
+      [
+        "Japan",
+        "https://www.tokyodev.com/jobs/python"
+      ]
+    ]
+  }
+]

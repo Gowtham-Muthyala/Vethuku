@@ -1,7 +1,8 @@
 {
   "company_age_days": 180,
   "job_board_age_days": 30,
-  "max_jobs": 1200,
+  "max_jobs": 2500,
   "workday_limit": 600,
-  "parallel_sources": 8
+  "parallel_sources": 8,
+  "workday_extra": 60
 }
