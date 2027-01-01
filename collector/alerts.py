@@ -13,7 +13,7 @@ from .sources import parse_date
 
 RECENT = timedelta(days=2)  # some employers only give a date, and a late job is found early the next morning
 MOST = 15
-COUNTRIES = {"GB": "UK", "IE": "Ireland", "DE": "Germany", "NL": "Netherlands", "JP": "Japan"}
+from .places import NAMES as COUNTRIES
 VISA = {"yes": "Mentions sponsorship", "unknown": "Sponsorship not mentioned"}
 
 

@@ -158,6 +158,7 @@
   {"name": "Devoteam", "system": "smartrecruiters", "id": "Devoteam"},
   {"name": "SIXT", "system": "smartrecruiters", "id": "Sixt"},
   {"name": "Canva", "system": "smartrecruiters", "id": "Canva"},
+  {"name": "More employers", "system": "finder"},
   {"name": "Arbeitnow", "system": "arbeitnow"},
   {"name": "Reed", "system": "reed"},
   {"name": "Adzuna", "system": "adzuna"},

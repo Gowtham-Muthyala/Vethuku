@@ -5,7 +5,9 @@ import { whyBox } from "./fit.js";
 import { saveShared } from "./store.js";
 import { readable, shownText } from "./translate.js";
 
-const COUNTRIES = { GB: "UK", IE: "Ireland", DE: "Germany", NL: "Netherlands", JP: "Japan" };
+let COUNTRIES = { GB: "UK", IE: "Ireland", DE: "Germany", NL: "Netherlands", JP: "Japan" };
+const PINNED = ["GB", "IE", "JP", "DE", "NL"]; // always shown, the others are in the list beside them
+export const setCountries = (names) => { if (names) COUNTRIES = names; if (state.country !== "all" && !COUNTRIES[state.country]) state.country = "all"; };
 const SELECTS = ["age", "fit", "visa", "from", "sort"], PAGE = 60;
 const remembered = settings.read("filters", {});
 const state = { jobs: [], country: remembered.country || "all", open: null, asking: null, shown: PAGE, lastVisit: settings.read("lastVisit", null), skipped: settings.read("skipped", {}) };
@@ -37,7 +39,7 @@ function matches(job, country = state.country) {
 }
 const dayStamp = (job) => when(job).setHours(0, 0, 0, 0);
 function visible() {
-  const order = $("sort").value === "fit" ? (a, b) => b.score - a.score || when(b) - when(a) : (a, b) => dayStamp(b) - dayStamp(a) || b.score - a.score;
+  const order = $("sort").value === "fit" ? (a, b) => b.score - a.score || when(b) - when(a) : (a, b) => dayStamp(b) - dayStamp(a) || listed(a) - listed(b) || b.score - a.score; // on one day, real posting dates come before job board listings
   return state.jobs.filter((job) => matches(job)).sort(order);
 }
 export const newCount = () => state.jobs.filter((job) => isNew(job) && matches(job, "all")).length;
@@ -54,9 +56,12 @@ export function drawJobs() {
   if (!jobs.some((job) => job.id === state.open)) { state.open = wide() && jobs[0] ? jobs[0].id : null; state.asking = null; }
   $("nav-jobs").textContent = total("all") || "";
   $("one-company").hidden = !state.company;
-  if (state.company) $("one-company").replaceChildren(`Only ${state.jobs.find((job) => job.sourceKey === state.company)?.company || "one company"}`, icon("x"));
-  $("countries").replaceChildren(...["all", ...Object.keys(COUNTRIES)].map((code) => el("button", { type: "button", "aria-pressed": String(state.country === code), onclick: () => { state.country = code; restart(); } },
-    code === "all" ? "All" : COUNTRIES[code], el("b", {}, String(total(code))))));
+  if (state.company) $("one-company").replaceChildren(`Only ${onlyName()}`, icon("x"));
+  const others = Object.keys(COUNTRIES).filter((code) => !PINNED.includes(code)).map((code) => [code, total(code)]).filter(([code, n]) => n || code === state.country).sort((a, b) => b[1] - a[1]), other = others.some(([code]) => code === state.country);
+  const more = others.length > 0 && el("select", { "aria-label": "More countries", class: other ? "on" : "", onchange: () => { state.country = more.value || "all"; restart(); } }, el("option", { value: "" }, `More countries (${others.length})`), others.map(([code, n]) => el("option", { value: code }, `${COUNTRIES[code]} (${n})`)));
+  if (more) more.value = other ? state.country : "";
+  $("countries").replaceChildren(...["all", ...PINNED].map((code) => el("button", { type: "button", "aria-pressed": String(state.country === code), onclick: () => { state.country = code; restart(); } },
+    code === "all" ? "All" : COUNTRIES[code], el("b", {}, String(total(code))))), ...(more ? [more] : []));
   const nodes = []; let group;
   for (const job of jobs.slice(0, state.shown)) {
     if (groupName(job) !== group) nodes.push(el("h2", {}, group = groupName(job)));
@@ -100,6 +105,7 @@ function tally(shown) {
   return el("div", { class: "tally" }, el("p", {}, el("strong", {}, `Showing ${shown} of ${plural(all, "job")}`), rest.length > 0 && el("span", { class: "soft" }, rest.join(", "))),
     filtered > 0 && el("button", { type: "button", class: "link", onclick: () => clearFilters() }, "Clear filters"));
 }
+function onlyName() { const job = state.jobs.find((one) => one.sourceKey === state.company); return !job ? "one company" : isBoard(job.source) ? sourceName(job.source) : job.source === "finder" ? "more employers" : job.company; }
 function restart() { state.shown = PAGE; drawJobs(); $("list").scrollTop = 0; }
 
 // ---- 3c. Advert -----------------------------------------------------------------

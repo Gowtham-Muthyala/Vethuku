@@ -12,7 +12,7 @@ export function setRules(raw) {
   if (!raw) return;
   R = { ...raw, python: all(raw.python), skills: raw.skills.map(([name, have, p]) => [name, have, one(p)]), languages: new Set(raw.languages), parts: raw.parts.map(([name, p]) => [name, one(p)]), softWords: one(raw.softWords), either: one(raw.either),
     benefits: all(raw.benefits), domain: raw.domain.map(([points, label, p]) => [points, label, all(p)]), fields: raw.fields.map(([label, points, list]) => [label, points, list.map(one)]), other: raw.other.map(([name, p]) => [name, all(p)]),
-    flags: raw.flags.map(([points, label, p, where]) => [points, label, one(p), where]), noVisa: one(raw.noVisa), yesVisa: one(raw.yesVisa), german: all(raw.german), dutch: all(raw.dutch), localNeeded: one(raw.localNeeded), optional: one(raw.optional), cv: raw.cv.map(([name, yes, no]) => [name, one(yes), no && one(no)]) };
+    flags: raw.flags.map(([points, label, p, where]) => [points, label, one(p), where]), noVisa: one(raw.noVisa), yesVisa: one(raw.yesVisa), tongues: raw.tongues.map(([name, named, words, share]) => [name, one(named), words && all(words), share]), scripts: raw.scripts.map(([name, letters]) => [name, new RegExp(letters, "g")]), localNeeded: one(raw.localNeeded), optional: one(raw.optional), cv: raw.cv.map(([name, yes, no]) => [name, one(yes), no && one(no)]) };
 }
 /** Python rounds halves to the even number. */
 const round = (n) => { const low = Math.floor(n), rest = n - low; return rest > .5 || (rest === .5 && low % 2) ? low + 1 : low; };
@@ -32,13 +32,13 @@ function namedSkills(title, text) {
   return new Map([...named].map(([name, places]) => [name, places.has("title") || places.has("required") || (places.has("duties") && !places.has("optional")) ? 1 : R.soft]));
 }
 function localLanguage(text) {
-  const words = Math.max(1, text.split(/\s+/).filter(Boolean).length);
-  if (count(/[\u3040-\u30ff\u4e00-\u9fff]/g, text) > text.length * .2) return "Japanese";
-  if (count(R.german, text) / words > .09) return "German";
-  if (count(R.dutch, text) / words > .09) return "Dutch";
+  for (const [name, letters] of R.scripts) if (count(letters, text) > text.length * .2) return name;
+  const words = Math.max(1, text.split(/\s+/).filter(Boolean).length); let best = null, top = 0;
+  for (const [name, , pattern, share] of R.tongues) { const found = pattern ? count(pattern, text) / words : 0; if (found > share && found > top) { best = name; top = found; } }
+  if (best) return best;
   for (const line of text.split(/[.\n;]/)) {
-    const hit = R.localNeeded.exec(line)?.[0].toLowerCase();
-    if (hit && !R.optional.test(line)) return /german|deutsch/.test(hit) ? "German" : hit.includes("japan") ? "Japanese" : "Dutch";
+    const hit = R.localNeeded.exec(line)?.[0];
+    if (hit && !R.optional.test(line)) return R.tongues.find(([, named]) => named.test(hit))?.[0] || null;
   }
   return null;
 }

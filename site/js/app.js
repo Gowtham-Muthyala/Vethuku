@@ -7,7 +7,7 @@ import { addEarlier, loadShared, makeVault, onOutsideChange, saveShared } from "
 import { setRules } from "./fit.js";
 import { startSync, syncLine, syncNow, syncState } from "./sync.js";
 import { signIn, signOut } from "./lock.js";
-import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, showJob, startJobs, visitSummary } from "./jobs.js";
+import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, showJob, startJobs, visitSummary, setCountries } from "./jobs.js";
 
 const PAGES = ["jobs", "tracker", "resumes", "daily"];
 let meta = { jobs: [], sources: [] };
@@ -38,7 +38,7 @@ function drawSources() {
     group("Ready to connect", "These give free keys for job searches. Add the key on GitHub as the README explains, and they join the next check.", (meta.waiting || []).map((s) => el("li", {}, name(s), outside(s.url, `Get a free key from ${s.name}`, "Get a free key")))),
     group("Need attention", "These didn’t answer. Any jobs found earlier stay on the site.", failed.map((s) => el("li", {}, name(s), el("span", { class: "due" }, /slow down/.test(s.problem) ? "Busy" : "No answer"), site(s)))),
     group("With matching jobs", "Choose one to see all its open jobs, or the icon to open its career site.", some.map((s) => el("li", {}, el("button", { type: "button", onclick: () => { $("sources-dialog").close(); go("jobs"); showCompany(s.key); } }, name(s), el("b", {}, String(open.get(s.key)))), site(s)))),
-    group("Nothing suitable right now", "Checked and working, with no open job in your five countries that mentions Python.", working.filter((s) => !open.get(s.key)).map((s) => el("li", {}, name(s), site(s)))),
+    group("Nothing suitable right now", "Checked and working, with no open job in your countries that mentions Python.", working.filter((s) => !open.get(s.key)).map((s) => el("li", {}, name(s), site(s)))),
     group("Employers to check yourself", "These career sites can’t be read automatically, so search them directly.", (meta.byHand || []).map((s) => el("li", {}, name(s), site(s)))),
   ].filter(Boolean));
 }
@@ -96,7 +96,7 @@ function wire() {
 }
 async function start() {
   const data = await signIn(); // nothing below runs, and no tracker data is read, until this succeeds
-  const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; setRules(meta.rules); // the link in an alert email
+  const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; setRules(meta.rules); setCountries(meta.countries); // the link in an alert email
   for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
   await loadShared().catch(() => {}); wire(); await loadTracker(() => { relink(); drawGoal(); }); await loadResumes();
   setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(PAGES.find((page) => location.hash === `#${page}`) || "jobs"); setInterval(tickDaily, 20_000); addEventListener("visibilitychange", tickDaily); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");

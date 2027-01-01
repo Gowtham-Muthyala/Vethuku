@@ -4,7 +4,7 @@
 
 *Vethuku* means "search" in Telugu.
 
-Checks company career systems and open job feeds six times a day, keeps recent Python roles in the UK, Ireland, Germany, the Netherlands and Japan, and publishes them as a website on GitHub Pages. Each job has the company logo, full advert, location, posting date, a fit score, visa wording and an Apply button. A built-in tracker follows each application from To apply to Offer.
+Checks company career systems and open job feeds six times a day, keeps recent Python roles in the UK, Ireland, Japan, every EU country, Switzerland and Norway, and publishes them as a website on GitHub Pages. Each job has the company logo, full advert, location, posting date, a fit score, visa wording and an Apply button. A built-in tracker follows each application from To apply to Offer.
 
 ## Put it online (once, about 10 minutes)
 
@@ -135,6 +135,10 @@ Reed (UK) and Adzuna (UK, Germany, Netherlands) offer free API keys. Until a key
 2. Adzuna: register at `developer.adzuna.com`. Add the two values as `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`.
 
 Never put a key in a file here. LinkedIn, Indeed, Xing, StepStone and similar sites don't allow or offer automatic reading, so `config/platforms.json` holds a ready-made Python search for each.
+
+## Employers found by name
+
+`config/employers.json` is a plain list of company names. At each check, up to 400 names (these and every employer seen on a job board) are tried on the public career feeds of Personio, Teamtailor, Greenhouse, Ashby and Lever. When one has a feed, all its jobs join under **More employers** in Sources. Names without a feed are tried again after a month. To add a company, just add its name. A name can now and then belong to a different company with the same name, so look at the advert before you apply.
 
 ## Which jobs are kept
 

@@ -22,6 +22,10 @@
       [
         "Japan",
         "https://www.linkedin.com/jobs/search/?keywords=python&location=Japan&f_TPR=r604800&sortBy=DD"
+      ],
+      [
+        "Whole EU",
+        "https://www.linkedin.com/jobs/search/?keywords=python&location=European+Union&f_TPR=r604800&sortBy=DD"
       ]
     ]
   },
@@ -72,8 +76,28 @@
     ]
   },
   {
+    "name": "Totaljobs",
+    "why": "It refused automated access, and may not open from some places.",
+    "links": [
+      [
+        "UK",
+        "https://www.totaljobs.com/jobs/python"
+      ]
+    ]
+  },
+  {
+    "name": "IrishJobs",
+    "why": "It refused automated access, and may not open from some places.",
+    "links": [
+      [
+        "Ireland",
+        "https://www.irishjobs.ie/jobs/python"
+      ]
+    ]
+  },
+  {
     "name": "Bundesagentur für Arbeit",
-    "why": "The German job agency. It has no official feed.",
+    "why": "The German job agency. Its terms forbid automated reading.",
     "links": [
       [
         "Germany",

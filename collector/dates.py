@@ -27,8 +27,8 @@ def feed_names(company):
     return list(dict.fromkeys(name for name in ("".join(short), "-".join(short), "-".join(full)) if 3 <= len(name) <= 40))
 
 
-def personio(name):
-    site = f"https://{name}.jobs.personio.de"
+def may_read(site, *addresses):
+    """Which of these pages the site's robots.txt allows."""
     rules = urllib.robotparser.RobotFileParser()
     try:
         rules.parse(fetch_bytes(f"{site}/robots.txt", timeout=15).decode("utf-8", "replace").splitlines())
@@ -36,11 +36,31 @@ def personio(name):
         if str(error) != "404":
             raise
         rules.parse([])
-    if not rules.can_fetch("job-finder", f"{site}/xml"):  # some employers ask automated readers to stay out
-        return []
-    root = ElementTree.fromstring(fetch_bytes(f"{site}/xml", timeout=15))
+    return [address for address in addresses if rules.can_fetch("job-finder", address)]
+
+
+def teamtailor(name):
+    """Jobs from the RSS feed Teamtailor publishes for a career page. It is common in the Nordic countries."""
+    site, jobs = f"https://{name}.teamtailor.com", []
+    plain = lambda tag: tag.rsplit("}", 1)[-1].lower()
+    for address in may_read(site, f"{site}/jobs.rss"):
+        for item in ElementTree.fromstring(fetch_bytes(address, timeout=15)).iter("item"):
+            places = [", ".join(dict.fromkeys(part.text.strip() for part in spot if plain(part.tag) in ("city", "country") and (part.text or "").strip())) for spot in item.iter() if plain(spot.tag) == "location"]
+            jobs.append({"title": item.findtext("title") or "", "places": [place for place in places if place], "posted": item.findtext("pubDate"), "link": item.findtext("link") or "", "html": item.findtext("description") or ""})
+    return jobs
+
+
+def personio_feed(name, languages=("",)):
+    """The feed Personio publishes for an employer's own career page, once for each language. Empty when the employer keeps robots out."""
+    site = f"https://{name}.jobs.personio.de"
+    addresses = [f"{site}/xml" + (f"?language={language}" if language else "") for language in languages]
+    return [ElementTree.fromstring(fetch_bytes(address, timeout=15)) for address in may_read(site, *addresses)]  # some employers ask automated readers to stay out
+
+
+def personio(name):
+    site = f"https://{name}.jobs.personio.de"
     return [{"title": job.findtext("name") or "", "places": [office.text or "" for office in job.iter("office")], "posted": job.findtext("createdAt"),
-             "link": f"{site}/job/{job.findtext('id')}"} for job in root.iter("position")]
+             "link": f"{site}/job/{job.findtext('id')}"} for root in personio_feed(name) for job in root.iter("position")]
 
 
 def greenhouse(name):

@@ -68,30 +68,51 @@ def visa_status(text):
     return "yes" if _YES_VISA.search(text) else "unknown"
 
 
-_LOCAL = r"(german|deutsch\w*|japanese|dutch|nederlands\w*)"
+# How each language is named in an advert, how to recognise a text written in it, and how common those words must be.
+TONGUES = [
+    ("German", r"german|deutsch\w*", r"und|der|die|das|wir|mit|für|eine[nr]?|ist|oder|dein[e]?|bei", .09),
+    ("Japanese", r"japanese", None, 0),
+    ("Dutch", r"dutch|nederlands\w*", r"het|een|wij|jij|jouw|voor|zijn|naar|niet|ook", .09),
+    ("French", r"french|français\w*", r"les|des|vous|nous|et|pour|une|dans|avec|sur|est|votre|notre|du|au", .09),
+    ("Spanish", r"spanish|español\w*", r"los|las|para|una|con|por|que|el|del|nuestro|en|tu|sus|experiencia", .09),
+    ("Italian", r"italian\w?", r"il|che|una|con|di|sono|della|nostro|nel|gli|sei|dei|alla|esperienza", .07),
+    ("Portuguese", r"portuguese|português", r"para|uma|em|você|nossa|nosso|não|dos|são|mais|experiência|com|que", .07),
+    ("Polish", r"(?<!and )(?<!to )(?<!of )polish|polski\w*", r"w|z|na|się|oraz|dla|jest|nie|od|lub|ze|pracy|praca|twoje", .06),
+    ("Swedish", r"swedish|svensk\w*", r"och|att|som|är|för|av|till|på|ett|vi|du|med|hos", .09),
+    ("Danish", r"danish|dansk\w*", r"og|af|til|er|på|det|vi|du|med|som|et|hos", .09),
+    ("Norwegian", r"norwegian|norsk\w*", r"og|av|til|er|på|det|vi|du|med|som|et|å|hos", .09),
+    ("Finnish", r"finnish|suomen", r"ja|ei|että|sekä|tai|ovat|meillä|sinulla|kanssa|olet|myös", .05),
+    ("Czech", r"czech|čeština|češtin\w*", r"se|je|že|pro|nebo|jsme|máme|ve|nás|jako|při|na|práce", .06),
+    ("Hungarian", r"hungarian|magyar\w*", r"és|az|egy|hogy|nem|vagy|van|ez|meg|amely", .07),
+    ("Romanian", r"romanian|româna", r"și|în|pentru|cu|sunt|este|din|sau|echipa|noastră", .06),
+]
+_LOCAL = "(" + "|".join(name for _, name, _, _ in TONGUES) + ")"
 _LOCAL_NEEDED = re.compile(
-    rf"(fluen\w+|native|business[- ]level|proficien\w+|verhandlungssicher\w*|fließend\w*|sehr gute|excellent|strong|very good|\b[BC][12]\b|\bN[12]\b)"
+    rf"(fluen\w+|native|business[- ]level|proficien\w+|verhandlungssicher\w*|fließend\w*|sehr gute|courant|excellent|strong|very good|\b[BC][12]\b|\bN[12]\b)"
     rf"[^.;\n]{{0,30}}\b{_LOCAL}\b|\b{_LOCAL}\b[^.;\n]{{0,25}}(\b[BC][12]\b|\bN[12]\b|required|fluen\w+|is a must|native|business level)", I)
-_OPTIONAL = re.compile(r"\bplus\b|advantage|nice to have|not (required|necessary|needed)|no (german|japanese|dutch)|beneficial|"
+_OPTIONAL = re.compile(r"\bplus\b|advantage|nice to have|not (required|necessary|needed)|no \w+ (needed|required|skills)|beneficial|"
                        r"bonus|preferred|desirable|optional|von vorteil|would be|or english|willing", I)
-_GERMAN = re.compile(r"\b(und|der|die|das|wir|mit|für|eine[nr]?|ist|oder|dein[e]?|bei)\b", I)
-_DUTCH = re.compile(r"\b(het|een|wij|jij|jouw|voor|zijn|naar|niet|ook)\b", I)
+_TONGUE_RE = [(name, re.compile(rf"\b({named})\b", I), re.compile(rf"\b({words})\b", I) if words else None, share) for name, named, words, share in TONGUES]
+# Scripts that name their language by themselves: (language, characters)
+SCRIPTS = [("Japanese", r"[\u3040-\u30ff\u4e00-\u9fff]"), ("Greek", r"[\u0370-\u03ff]"), ("Bulgarian", r"[\u0400-\u04ff]")]
 
 
 def local_language(text):
     """Name of a local language the advert seems to require, or None."""
-    words = max(1, len(text.split()))
-    if len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", text)) > len(text) * 0.2:
-        return "Japanese"
-    if len(_GERMAN.findall(text)) / words > 0.09:
-        return "German"
-    if len(_DUTCH.findall(text)) / words > 0.09:
-        return "Dutch"
+    for name, letters in SCRIPTS:
+        if len(re.findall(letters, text)) > len(text) * 0.2:
+            return name
+    words, best, top = max(1, len(text.split())), None, 0
+    for name, _, pattern, share in _TONGUE_RE:
+        found = len(pattern.findall(text)) / words if pattern else 0
+        if found > share and found > top:
+            best, top = name, found
+    if best:
+        return best
     for line in re.split(r"[.\n;]", text):
         match = _LOCAL_NEEDED.search(line)
         if match and not _OPTIONAL.search(line):
-            hit = match.group(0).lower()
-            return "German" if "german" in hit or "deutsch" in hit else "Japanese" if "japan" in hit else "Dutch"
+            return next((name for name, named, _, _ in _TONGUE_RE if named.search(match.group(0))), None)
     return None
 
 
@@ -264,6 +285,6 @@ def rules():
         "skills": [[name, have, pattern.pattern] for name, have, pattern in SKILLS], "parts": [[name, pattern.pattern] for name, pattern in _PARTS], "softWords": _SOFT.pattern, "either": _EITHER.pattern, "benefits": _BENEFITS.pattern,
         "domain": [[points, label, pattern.pattern] for points, label, pattern in DOMAIN], "fields": [[label, points, [sign.pattern for sign in signs]] for label, points, signs in OTHER_FIELDS],
         "other": [[name, pattern.pattern] for name, pattern in _LANGUAGE_RE.items()], "flags": [[points, label, pattern.pattern, where] for points, label, pattern, where in FLAGS],
-        "noVisa": _NO_VISA.pattern, "yesVisa": _YES_VISA.pattern, "german": _GERMAN.pattern, "dutch": _DUTCH.pattern, "localNeeded": _LOCAL_NEEDED.pattern, "optional": _OPTIONAL.pattern,
+        "noVisa": _NO_VISA.pattern, "yesVisa": _YES_VISA.pattern, "tongues": [[name, named.pattern, words.pattern if words else None, share] for name, named, words, share in _TONGUE_RE], "scripts": SCRIPTS, "localNeeded": _LOCAL_NEEDED.pattern, "optional": _OPTIONAL.pattern,
         "cv": [[name, wanted.pattern, unwanted.pattern if unwanted else None] for name, wanted, unwanted in CV],
     }

@@ -18,7 +18,7 @@ from .clean import clean_html, to_text
 from .lock import LockError, credentials, seal, unseal
 from .logos import advert_domains, collect_logos
 from .net import BUSY, PACES, FetchError, fetch_bytes
-from .places import countries_in
+from .places import NAMES, countries_in
 from .opened import Opened
 from .scoring import assess, rules
 from .sources import NEEDS_KEYS, READERS, career_link, make_options, parse_date
@@ -134,6 +134,8 @@ def run_source(company, options, seen, now):
     try:
         jobs = [job for raw in READERS[company["system"]](company, options) if (job := build_job(raw, company, seen, now))]
         health["jobs"] = len(jobs)
+        if note := options.get("notes", {}).get(company["system"]):
+            health["why"] = note
         return jobs, health
     except FetchError as error:
         health.update(ok=False, problem=str(error))
@@ -152,13 +154,15 @@ def earlier_data(path, email, code):
         return {}
 
 
-def check_all(companies, settings, seen, now):
+def check_all(companies, settings, seen, now, employers=None):
     """Read every source in parallel. Returns [(jobs, health)] in the same order."""
-    options = {feed: make_options(settings, now, feed) for feed in (True, False)}
+    configured = {(c["system"], c.get("id")) for c in companies}
+    options = {feed: {**make_options(settings, now, feed, employers, configured), "agency": AGENCY.search} for feed in (True, False)}
     with ThreadPoolExecutor(settings["parallel_sources"]) as pool:
         return list(pool.map(lambda c: run_source(c, options[c["system"] in OPEN_FEEDS], seen, now), companies))
 
 
+FRESH = timedelta(hours=36)  # how long a Workday site counts as up to date
 BREAKS = (180, 420)  # seconds to wait before asking the sites that were busy again
 
 
@@ -179,6 +183,16 @@ def check_workday(companies, settings, seen, now, opened):
             results[n] = run_source(companies[n], options, seen, now)
         opened.save()
     return results
+
+
+def known_employers(previous):
+    """What earlier checks found, then employers that were on a job board last time, then the list in config."""
+    names = [job["company"] for job in previous.get("jobs", []) if job.get("source") in OPEN_FEEDS] + read_json(ROOT / "config/employers.json", [])
+    known = dict(previous.get("employers") or {})
+    for name in names:
+        if not AGENCY.search(name):
+            known.setdefault(name, None)
+    return known
 
 
 def still_wanted(job, settings, now):
@@ -302,8 +316,16 @@ def main(now=None, arguments=()):
             previous = unseal(extra.read_bytes(), email, code)
         except (OSError, LockError):
             previous = {}
+        last_read = {status["key"]: status.get("read") or (previous["checked"] if status["ok"] else "") for status in previous.get("sources", [])}
+        workday.sort(key=lambda company: last_read.get(source_key(company), ""))  # Workday may stop us part way, so whoever has waited longest goes first
         results = keep_earlier(check_workday(workday, settings, seen, now, Opened(ROOT / ".cache/workday.json", now)), previous)
-        if not any(status["ok"] for _, status in results):
+        for _, status in results:
+            status["read"] = now.isoformat(timespec="seconds") if status["ok"] else last_read.get(status["key"], "")
+            was = parse_date(status["read"])
+            if not status["ok"] and BUSY in status["problem"] and was and now - was < FRESH:  # its turn comes at the next check
+                status.update(ok=True, jobs=status["kept"], why=f"Last read {was.day} {was:%B}, {was:%H:%M} UTC")
+                del status["problem"]
+        if not any(status["read"] == now.isoformat(timespec="seconds") for _, status in results):
             print("No Workday site answered, so nothing was changed.")
             return 1
         jobs = [job for found, _ in results for job in found if still_wanted(job, settings, now)]
@@ -313,7 +335,9 @@ def main(now=None, arguments=()):
 
     on_github = os.environ.get("GITHUB_ACTIONS") == "true"
     direct = [c for c in companies if not (on_github and c["system"] == "workday")]
-    results = keep_earlier(check_all(direct, settings, seen, now), earlier_data(output, email, code))
+    previous = earlier_data(output, email, code)
+    employers = known_employers(previous)
+    results = keep_earlier(check_all(direct, settings, seen, now, employers), previous)
     if not any(status["ok"] for _, status in results):
         print("Every source failed, so the site was left as it was.")
         return 1
@@ -337,7 +361,7 @@ def main(now=None, arguments=()):
     logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
     shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
     data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "platforms": read_json(ROOT / "config/platforms.json", []), "waiting": waiting, "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown, "rules": rules(), "sync": sync_setup()}
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "platforms": read_json(ROOT / "config/platforms.json", []), "waiting": waiting, "employers": {name: entry for name, entry in employers.items() if not AGENCY.search(name)}, "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "countries": NAMES, "jobs": shown, "rules": rules(), "sync": sync_setup()}
     write_locked(output, data, email, code, data["repository"])
     print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0

@@ -2,11 +2,13 @@
    The text stays on this device. Browsers without one get a way to use Google Translate instead. */
 import { button, copy, el, icon, plainText, toast } from "./core.js";
 
-const NAMES = { de: "German", nl: "Dutch", ja: "Japanese", fr: "French", es: "Spanish", it: "Italian", pl: "Polish" };
+const NAMES = { de: "German", nl: "Dutch", ja: "Japanese", fr: "French", es: "Spanish", it: "Italian", pl: "Polish", pt: "Portuguese", sv: "Swedish", da: "Danish", no: "Norwegian", fi: "Finnish", cs: "Czech", hu: "Hungarian", ro: "Romanian", el: "Greek", bg: "Bulgarian" };
 const WORDS = {
   en: "the and you your with for are our will have this that from work team", de: "und der die das wir mit für du sie ist ein eine bei auf deine zu",
   nl: "het een van en je wij jij met voor zijn op niet aan bij jouw ook", fr: "les des vous nous et pour une dans avec sur est votre notre du au",
   es: "los las para una con por que el del nuestro experiencia en tu sus", it: "il che per una con di sono della nostro nel gli sei dei alla", pl: "i w na z do oraz się jest dla praca od nasz twoje jako",
+  pt: "para uma em você nossa nosso não dos são mais com que os da do", sv: "och att som är för av till på ett vi du med en i", da: "og af til er på det vi du med som et en i at", no: "og av til er på det vi du med som et en i å",
+  fi: "ja ei että sekä tai ovat meillä sinulla kanssa olet myös on", cs: "se je že pro nebo jsme máme ve nás jako při na a v s", hu: "és az egy hogy nem vagy van ez meg amely a", ro: "și în pentru cu sunt este din sau echipa noastră de la",
 };
 const SETS = Object.entries(WORDS).map(([code, words]) => [code, new Set(words.split(" "))]);
 const done = new Map(), showing = new Set(); // translations made during this visit, by original text
@@ -15,6 +17,7 @@ const done = new Map(), showing = new Set(); // translations made during this vi
 export function writtenIn(text) {
   const sample = text.slice(0, 6000);
   if ((sample.match(/[\u3040-\u30ff\u4e00-\u9fff]/g) || []).length > sample.length * 0.15) return "ja";
+  for (const [code, letters] of [["el", /[\u0370-\u03ff]/g], ["bg", /[\u0400-\u04ff]/g]]) if ((sample.match(letters) || []).length > sample.length * 0.2) return code;
   const words = sample.toLowerCase().match(/\p{L}+/gu) || [];
   if (words.length < 25) return "en";
   const ranked = SETS.map(([code, set]) => [words.filter((word) => set.has(word)).length / words.length, code]).sort((a, b) => b[0] - a[0]);

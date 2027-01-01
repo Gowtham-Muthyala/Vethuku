@@ -11,8 +11,10 @@ import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 
-from .dates import add_real_dates
+from .dates import add_real_dates, personio_feed, teamtailor as teamtailor_feed
+from .finder import read_employers
 from .net import FetchError, fetch_bytes, fetch_json
 from .pages import job_body, job_rows
 from .places import countries_in, is_vague
@@ -67,7 +69,7 @@ def greenhouse(company, options):
 
 # ---- 5b. Lever ------------------------------------------------------------
 def lever(company, options):
-    for job in fetch_json(f"https://api.lever.co/v0/postings/{company['id']}?mode=json", timeout=90):
+    for job in fetch_json(f"https://{company.get('host') or 'api.lever.co'}/v0/postings/{company['id']}?mode=json", timeout=90):
         groups = job.get("categories") or {}
         places = groups.get("allLocations") or [groups.get("location") or ""]
         posted = parse_date(job.get("createdAt"))
@@ -267,12 +269,47 @@ def successfactors(company, options):
     yield from details(wanted, load, workers=2)
 
 
+# ---- 5f-4. Personio (many German employers) -----------------------------------
+def personio(company, options):
+    """English text where the employer wrote it, otherwise the advert's own language."""
+    feeds, positions = personio_feed(company["id"], ("", "en")), {}
+    for root in feeds:
+        for job in root.iter("position"):
+            body = "".join(f"<h4>{part.findtext('name') or ''}</h4>{part.findtext('value') or ''}" for part in job.iter("jobDescription"))
+            key = job.findtext("id")
+            if key and (body or key not in positions):
+                positions[key] = (job, body)
+    for key, (job, body) in positions.items():
+        title, places, posted = job.findtext("name") or "", [office.text or "" for office in job.iter("office")], parse_date(job.findtext("createdAt"))
+        if worth_reading(title) and countries_in(*places) and recent(posted, options):
+            url = f"https://{company['id']}.jobs.personio.de/job/{key}"
+            yield {"ref": key, "title": title, "places": places, "posted": posted, "html": body, "url": url, "apply": url}
+
+
+# ---- 5f-4b. Teamtailor (common in the Nordic countries) -------------------------
+def teamtailor(company, options):
+    for job in teamtailor_feed(company["id"]):
+        try:
+            posted = parsedate_to_datetime(job["posted"])
+            posted = posted if posted.tzinfo else posted.replace(tzinfo=UTC)
+        except (TypeError, ValueError):
+            posted = None
+        if worth_reading(job["title"]) and countries_in(*job["places"]) and recent(posted, options):
+            yield {"ref": job["link"].rstrip("/").rsplit("/", 1)[-1], "title": job["title"], "places": job["places"], "posted": posted, "html": job["html"], "url": job["link"], "apply": job["link"]}
+
+
+# ---- 5f-5. Employers found by name ---------------------------------------------
+def finder(company, options):
+    yield from read_employers(READERS, options)
+
+
 # ---- 5g. Arbeitnow (open feed, mostly Germany) ------------------------------
 def arbeitnow(company, options):
     found = []
     for page_number in range(1, 13):
         rows = fetch_json("https://www.arbeitnow.com/api/job-board-api", params={"page": page_number}).get("data") or []
         for job in rows:
+            options["employers"].setdefault(job["company_name"].strip(), None)  # its own career site is looked up too
             posted, places = parse_date(job.get("created_at")), [job.get("location") or ""]
             if worth_reading(job["title"]) and PYTHON.search(f"{job['title']} {job.get('description') or ''}") and countries_in(*places) and recent(posted, options):
                 found.append({"ref": job["slug"], "company": job["company_name"], "title": job["title"], "places": places,
@@ -335,7 +372,7 @@ def adzuna(company, options):
 
 
 READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": workday, "oracle": oracle,
-           "smartrecruiters": smartrecruiters, "workable": workable, "successfactors": successfactors, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
+           "smartrecruiters": smartrecruiters, "workable": workable, "successfactors": successfactors, "personio": personio, "teamtailor": teamtailor, "finder": finder, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
 NEEDS_KEYS = {"reed": ["REED_API_KEY"], "adzuna": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]}
 
 
@@ -344,10 +381,11 @@ def career_link(company):
     name, host = company.get("id") or "", company.get("host") or ""
     return {"greenhouse": f"https://boards.greenhouse.io/{name}", "lever": f"https://jobs.lever.co/{name}", "ashby": f"https://jobs.ashbyhq.com/{name}", "workable": f"https://apply.workable.com/{name}/",
             "smartrecruiters": f"https://careers.smartrecruiters.com/{name}?search=python", "workday": f"https://{host}/{company.get('site')}?q=python", "oracle": f"https://{host}/hcmUI/CandidateExperience/en/sites/{company.get('site')}/jobs?keyword=python",
-            "successfactors": (company.get("pages") or [""])[0], "arbeitnow": "https://www.arbeitnow.com/", "reed": "https://www.reed.co.uk/jobs/python-jobs", "adzuna": "https://www.adzuna.co.uk/search?q=python"}[company["system"]]
+            "successfactors": (company.get("pages") or [""])[0], "personio": f"https://{name}.jobs.personio.de/", "teamtailor": f"https://{name}.teamtailor.com/jobs", "finder": "", "arbeitnow": "https://www.arbeitnow.com/", "reed": "https://www.reed.co.uk/jobs/python-jobs", "adzuna": "https://www.adzuna.co.uk/search?q=python"}[company["system"]]
 
 
-def make_options(settings, now, open_feed=False):
+def make_options(settings, now, open_feed=False, employers=None, configured=()):
     """A company's own site lists only open jobs, so older ones still count. Job boards go stale sooner."""
     days = settings["job_board_age_days" if open_feed else "company_age_days"]
-    return {"cutoff": now - timedelta(days=days), "max_age_days": days, "workday_limit": settings["workday_limit"], "workday_extra": settings.get("workday_extra", 60)}
+    return {"cutoff": now - timedelta(days=days), "max_age_days": days, "workday_limit": settings["workday_limit"], "workday_extra": settings.get("workday_extra", 60),
+            "now": now, "lookups": settings.get("employer_lookups", 150), "employers": {} if employers is None else employers, "configured": configured, "notes": {}, "agency": lambda name: False}

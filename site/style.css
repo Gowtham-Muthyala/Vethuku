@@ -214,3 +214,4 @@ dialog { border: 0; color: var(--ink); background: var(--panel); padding: 1.5rem
 .problem .row-btns { align-items: center; gap: .5rem .9rem; margin-top: .3rem; } .solution { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--line); } .solution > :last-child { margin-bottom: 0; }
 @media (max-width: 1150px) { .daily { grid-template-columns: minmax(0, 1fr); } .theory, .problems { grid-column: 1; grid-row: auto; } }
 @media (max-width: 900px) { .daily { overflow: visible; } .daily-head { flex-wrap: wrap; } #daily-days { width: 100%; } #daily-days button { flex: 1; justify-content: center; padding: 0 .3rem; white-space: nowrap; } .quote { padding: .5rem 0 .75rem; } .quote blockquote { font-size: 1.45rem; } .problem, .theory { padding: 1.15rem 1.1rem 1.25rem; } }
+.chips select { flex: none; min-height: 2.4rem; border-radius: 99px; } .chips select.on { background: var(--ink); color: var(--panel); }

@@ -6,6 +6,7 @@ import ssl
 import subprocess
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +45,15 @@ class Places(unittest.TestCase):
     def test_many(self):
         self.assertEqual(countries_in("New York, NY; London", "Berlin or Amsterdam"), ["GB", "DE", "NL"])
 
+    def test_all_of_europe(self):
+        for text, code in {"Paris": "FR", "Madrid, Spain": "ES", "Lisboa": "PT", "Milan, Italy": "IT", "Ghent": "BE", "Luxembourg": "LU", "Wien": "AT", "Zürich": "CH", "Stockholm, Sweden": "SE", "Copenhagen": "DK", "Oslo": "NO", "Espoo": "FI",
+                           "Kraków": "PL", "Brno": "CZ", "Bratislava": "SK", "Budapest": "HU", "Cluj-Napoca": "RO", "Sofia": "BG", "Sophia Antipolis": "FR", "Athens, Greece": "GR", "Limassol": "CY", "Malta": "MT", "Zagreb": "HR", "Ljubljana": "SI", "Tallinn": "EE",
+                           "Riga": "LV", "Vilnius": "LT", "Remote - Europe": "EU", "EMEA": "EU", "Remote, EU": "EU", "European Union": "EU"}.items():
+            self.assertEqual(countries_in(text), [code], text)
+        self.assertEqual(countries_in("Remote - Europe", "Berlin"), ["DE"])
+        for text in ["Paris, TX", "Athens, GA", "Naples, FL", "Vienna, VA", "Porto Alegre, Brazil", "Rome, New York", "Barcelona, Venezuela", "Lima, Peru", "Valencia, CA", "Eugene, OR", "Florence, South Carolina, United States"]:
+            self.assertEqual(countries_in(text), [], text)
+
 
 class Scoring(unittest.TestCase):
     def test_titles(self):
@@ -76,6 +86,16 @@ class Scoring(unittest.TestCase):
 
     def test_language(self):
         self.assertEqual(local_language("Fluent German and English required"), "German")
+        written = {"French": "Vous rejoignez une équipe qui développe des services en Python pour les clients et vous travaillez avec nous sur la plateforme.", "Spanish": "Buscamos una persona para el equipo de datos con experiencia en Python y que quiera trabajar con los clientes.",
+                   "Polish": "Szukamy osoby z doświadczeniem w Python, praca w zespole jest dla Ciebie oraz dla nas ważna.", "Swedish": "Vi söker dig som vill utveckla tjänster i Python och som trivs med att arbeta på ett team för våra kunder.",
+                   "Italian": "Cerchiamo una persona con esperienza in Python che lavori con il team dei dati e sviluppi servizi nel cloud.", "Portuguese": "Procuramos uma pessoa para a nossa equipa em Lisboa com experiência em Python e que goste de dados.",
+                   "Czech": "Hledáme vývojáře, který se nebojí Pythonu, pro náš tým, a nabízíme práce na projektu, který je pro nás důležitý.", "Greek": "Αναζητούμε μηχανικό λογισμικού με εμπειρία σε Python για την ομάδα μας"}
+        for name, text in written.items():
+            self.assertEqual(local_language(text), name)
+        self.assertEqual(local_language("You need fluent French and English."), "French")
+        self.assertEqual(local_language("Polish at C1 level"), "Polish")
+        for text in ["Spanish is a plus", "Strong attention to detail and polish", "An Italian coffee machine and a strong team", "We have offices in Paris and a French bakery nearby"]:
+            self.assertIsNone(local_language(text), text)
         self.assertEqual(local_language("Japanese (N2) required"), "Japanese")
         self.assertEqual(local_language("Wir suchen eine Person, die mit uns und für die Kunden arbeitet und das Team ist"), "German")
         for text in ["German is a plus", "Fluent English. No German required", "Strong Python skills", "Fluent German is nice to have"]:
@@ -250,7 +270,7 @@ class Pacing(unittest.TestCase):
 
     def test_every_source_has_a_career_link(self):
         for company in json.loads((ROOT / "config/companies.json").read_text("utf-8")):
-            self.assertTrue(pipeline.web_link(sources.career_link(company)), company)
+            self.assertTrue(pipeline.web_link(sources.career_link(company)) or company["system"] == "finder", company)
         for place in json.loads((ROOT / "config/platforms.json").read_text("utf-8")):
             self.assertTrue(place["why"] and all(pipeline.web_link(url) for _, url in place["links"]), place)
 
@@ -323,6 +343,35 @@ class MacCheck(unittest.TestCase):
             self.assertEqual(run(NOW + timedelta(days=8), no_workday), 0)
             self.assertEqual([j["company"] for j in read()["jobs"]], ["A"])
             self.assertEqual(run(NOW, no_workday, SITE_CODE="another-Long-Code-99"), 0)
+
+    def test_the_longest_waiting_workday_site_goes_first(self):
+        info = {"jobPostingInfo": {"title": "Python Developer", "location": "London", "startDate": "2026-12-30", "jobReqId": "R1", "jobDescription": JD}}
+        listing = {"total": 1, "jobPostings": [{"title": "Python Developer", "externalPath": "/job/London/R1", "locationsText": "London", "postedOn": "Posted Today"}]}
+        order, allowed = [], 1
+        def reply(url, **_):
+            name = url.split("//")[1][0]
+            if name not in order:
+                order.append(name)
+            if order.index(name) >= allowed:
+                raise FetchError(f"{name}: {net.BUSY}")
+            return info if url.endswith("R1") else listing
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pipeline.write_json(root / "config/settings.json", SETTINGS)
+            pipeline.write_json(root / "config/companies.json", [{"name": name, "system": "workday", "host": f"{name}.wd3.myworkdayjobs.com", "site": "S"} for name in "abc"])
+            firsts = []
+            for hour in (0, 10, 20, 50):
+                order.clear()
+                with mock.patch.object(pipeline, "ROOT", root), mock.patch("builtins.print"), mock.patch.object(sources, "fetch_json", reply), mock.patch.object(pipeline, "ThreadPoolExecutor", lambda _: ThreadPoolExecutor(1)), \
+                        mock.patch.object(pipeline.time, "sleep"), mock.patch.dict(net.PACES, {"myworkdayjobs.com": net._Pace(0)}), mock.patch.dict("os.environ", {"SITE_EMAIL": EMAIL, "SITE_CODE": CODE}):
+                    self.assertEqual(pipeline.main(NOW + timedelta(hours=hour), ["--for-site"]), 0)
+                firsts.append(order[0])
+                extra = unseal((root / "state/extra.bin").read_bytes(), EMAIL, CODE)
+            self.assertEqual(firsts, ["a", "b", "c", "a"])
+            states = {status["name"]: (status["ok"], status.get("why", status.get("problem", ""))) for status in extra["sources"]}
+            self.assertEqual((states["a"], states["b"][0], states["c"][0]), ((True, ""), False, True))
+            self.assertIn("Last read", states["c"][1])
+            self.assertEqual(len(extra["jobs"]), 3)
 
 
 class Pipeline(unittest.TestCase):
@@ -487,6 +536,43 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(pipeline.build_job(raw, feed, {}, NOW)["listed"])
         self.assertTrue(pipeline.build_job({**raw, "employer_date": False}, feed, {}, NOW)["listed"])
 
+    def test_teamtailor(self):
+        row = lambda n, title, city, country: f"<item><title>{title}</title><description>&lt;p&gt;We build services in Python.&lt;/p&gt;</description><pubDate>Sun, 20 Dec 2026 09:00:00 +0100</pubDate><link>https://nord.teamtailor.com/jobs/{n}-dev</link><tt:locations><tt:location><tt:name>HQ</tt:name><tt:city>{city}</tt:city><tt:country>{country}</tt:country></tt:location></tt:locations></item>"
+        feed = f'<rss xmlns:tt="https://teamtailor.com/locations"><channel>{row(7, "Backend Developer", "Västerås", "Sweden")}{row(8, "Backend Developer", "Austin", "United States")}</channel></rss>'.encode()
+        with mock.patch.object(dates, "fetch_bytes", lambda url, timeout=0: b"" if url.endswith("robots.txt") else feed):
+            company = {"name": "Nord", "system": "teamtailor", "id": "nord"}
+            jobs = [pipeline.build_job(raw, company, {}, NOW) for raw in sources.teamtailor(company, OPTIONS)]
+        self.assertEqual([(job["ref"], job["countries"], job["location"], job["posted"][:10], job["url"]) for job in jobs], [("7-dev", ["SE"], "Västerås, Sweden", "2026-12-20", "https://nord.teamtailor.com/jobs/7-dev")])
+
+    def test_employers_are_found_by_name(self):
+        from collector import finder
+        position = lambda n, name, office, text: f"<position><id>{n}</id><office>{office}</office><name>{name}</name><jobDescriptions><jobDescription><name>Role</name><value><![CDATA[{text}]]></value></jobDescription></jobDescriptions><createdAt>2026-12-20T09:00:00+00:00</createdAt></position>"
+        feed = lambda *rows: f"<workzag-jobs>{''.join(rows)}</workzag-jobs>".encode()
+        german, english = "<p>Du entwickelst mit Python und SQL.</p>", "<p>You build services in Python and SQL.</p>"
+        pages = {"https://solar.jobs.personio.de/xml": feed(position(1, "Data Engineer", "Aachen", german), position(2, "Python Developer", "Wien", german), position(3, "Werkstudent", "Berlin", german)),
+                 "https://solar.jobs.personio.de/xml?language=en": feed(position(1, "Data Engineer", "Aachen", english)), "https://closed.jobs.personio.de/xml": feed(position(9, "Python Developer", "Berlin", english)),
+                 "https://closed.jobs.personio.de/robots.txt": b"User-agent: *\nDisallow: /"}
+        asked = []
+        def get_bytes(url, timeout=0):
+            asked.append(url)
+            if url not in pages:
+                raise FetchError("404")
+            return pages[url]
+        def get_json(url, **_):
+            asked.append(url)
+            raise FetchError("api: HTTP 404")
+        company, known = {"name": "More employers", "system": "finder"}, {"Solar GmbH": None, "Solar": None, "Closed": None, "Nobody AG": None, "Hays Recruitment": None}
+        with mock.patch.object(dates, "fetch_bytes", get_bytes), mock.patch.object(dates, "fetch_json", get_json), mock.patch.object(finder, "fetch_json", get_json):
+            (jobs, health), = pipeline.check_all([company], {**SETTINGS, "parallel_sources": 1}, {}, NOW, known)
+            self.assertEqual([(job["company"], job["title"], job["ref"], job["countries"], job["listed"]) for job in jobs], [("Solar GmbH", "Data Engineer", "solar/1", ["DE"], False), ("Solar GmbH", "Python Developer", "solar/2", ["AT"], False)])
+            self.assertIn("You build services", jobs[0]["jd"])
+            self.assertEqual(health["why"], "Reads 1 more career sites, found by company name.")
+            self.assertEqual((known["Solar GmbH"]["id"], known["Nobody AG"], known["Hays Recruitment"]), ("solar", {"asked": NOW.date().isoformat()}, None))
+            self.assertFalse(any("hays" in url for url in asked))
+            asked.clear()
+            pipeline.check_all([company], {**SETTINGS, "parallel_sources": 1}, {}, NOW + timedelta(days=1), known)
+            self.assertFalse([url for url in asked if "nobody" in url])  # not asked again for a month
+
     def test_agency_adverts_are_left_out_of_open_feeds(self):
         raw = {"ref": "1", "company": "Hays Recruitment", "title": "Python Developer", "places": ["Berlin"], "posted": NOW, "html": JD, "url": "https://x.io/1"}
         self.assertIsNone(pipeline.build_job(raw, {"name": "Arbeitnow", "system": "arbeitnow"}, {}, NOW))
@@ -530,6 +616,8 @@ class SameScoreInTheBrowser(unittest.TestCase):
         ("バックエンドエンジニア", "Pythonを使ったバックエンド開発の経験がある方を募集しています。Python, AWS"),
         ("Staff ML Engineer", "PyTorch, MLOps, GPUs and computer vision. Python. Python. Python. SC clearance. The insurance underwriting team owns it end to end."),
         ("Java Developer", "Java and Spring Boot."),
+        ("Développeur Python", "Vous rejoignez une équipe qui développe des services en Python pour les clients et vous travaillez avec nous."), ("Data Engineer", "Python. Fluent French required."), ("Dev", "Python. Strong attention to detail and polish. Polish (B2)"),
+        ("Programista Python", "Szukamy osoby z doświadczeniem w Python, praca w zespole jest dla Ciebie oraz dla nas."), ("Μηχανικός", "Αναζητούμε μηχανικό λογισμικού με εμπειρία σε Python για την ομάδα μας"),
         ("Lead Data Engineer, Python", "Familiar with Kotlin is a plus. Work directly with traders. Python or Scala. You\u2019ll need: Snowflake; Postgres."),
     ]
 
