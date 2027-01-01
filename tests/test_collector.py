@@ -514,3 +514,17 @@ class SameScoreInTheBrowser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DailyPage(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs Node")
+    def test_every_item_is_complete_and_changes_daily(self):
+        script = f'import * as bank from {json.dumps((ROOT / "site/js/daily-bank.js").as_uri())}; console.log(JSON.stringify(bank));'
+        bank = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        fields = {"QUOTES": ("text", "by"), "GAMES": ("title", "idea", "use", "today"), "TECHNICAL": ("title", "problem", "solution"), "BEHAVIOURAL": ("title", "problem", "solution"), "DESIGN": ("title", "problem", "solution")}
+        for name, wanted in fields.items():
+            self.assertGreater(len(bank[name]), 14, name)
+            self.assertEqual(len({item[wanted[0]] for item in bank[name]}), len(bank[name]), f"{name} has a repeat")
+            for item in bank[name]:
+                self.assertTrue(all(item.get(field, "").strip() for field in wanted), item)
+                self.assertEqual(sum(text.count("~~~") for text in item.values()) % 2, 0, item)

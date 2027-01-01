@@ -2,20 +2,22 @@
 import { $, DAY, ago, el, icon, logo, plural, setLogos, setTheme, settings, toast } from "./core.js";
 import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, reloadTracker, startTracker } from "./tracker.js";
 import { drawResumes, loadResumes, reloadResumes, startResumes } from "./resumes.js";
+import { drawDaily, tickDaily } from "./daily.js";
 import { addEarlier, loadShared, makeVault, onOutsideChange, saveShared } from "./store.js";
 import { setRules } from "./fit.js";
 import { startSync, syncLine, syncNow, syncState } from "./sync.js";
 import { signIn, signOut } from "./lock.js";
 import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, showJob, startJobs, visitSummary } from "./jobs.js";
 
+const PAGES = ["jobs", "tracker", "resumes", "daily"];
 let meta = { jobs: [], sources: [] };
 
 function go(page) {
   document.body.dataset.page = page; closeJob();
-  for (const name of ["jobs", "tracker", "resumes"]) $("page-" + name).hidden = name !== page;
+  for (const name of PAGES) $("page-" + name).hidden = name !== page;
   for (const node of document.querySelectorAll("[data-go]")) node.toggleAttribute("aria-current", node.dataset.go === page);
   if (location.hash.slice(1) !== page) history.replaceState(null, "", "#" + page);
-  if (page === "tracker") drawTracker(); else if (page === "resumes") drawResumes(); else drawJobs();
+  if (page === "tracker") drawTracker(); else if (page === "resumes") drawResumes(); else if (page === "daily") drawDaily(); else drawJobs();
 }
 function drawGoal() {
   const goal = settings.read("goal", 20), done = appliedThisWeek();
@@ -86,14 +88,14 @@ function wire() {
     if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]") || event.target.matches("input, select, textarea") || document.body.dataset.page !== "jobs") return;
     jobKeys(event);
   });
-  addEventListener("hashchange", () => { if (["#jobs", "#tracker", "#resumes"].includes(location.hash)) go(location.hash.slice(1)); });
+  addEventListener("hashchange", () => { if (PAGES.includes(location.hash.slice(1))) go(location.hash.slice(1)); });
 }
 async function start() {
   const data = await signIn(); // nothing below runs, and no tracker data is read, until this succeeds
   const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; setRules(meta.rules); // the link in an alert email
   for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
   await loadShared().catch(() => {}); wire(); await loadTracker(() => { relink(); drawGoal(); }); await loadResumes();
-  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go({ "#tracker": "tracker", "#resumes": "resumes" }[location.hash] || "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
+  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(PAGES.find((page) => location.hash === `#${page}`) || "jobs"); setInterval(tickDaily, 20_000); addEventListener("visibilitychange", tickDaily); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
   if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = $("checked-small").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
   onOutsideChange(reload); startSync(meta.sync, drawSync); setInterval(drawSync, 30_000);
   const fresh = newCount(), updated = new Date(meta.updated);

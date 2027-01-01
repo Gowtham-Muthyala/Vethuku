@@ -134,7 +134,7 @@ dialog { border: 0; color: var(--ink); background: var(--panel); padding: 1.5rem
 @media (max-width: 900px) {
   body { display: block; height: auto; } .phone-only { display: inline-flex !important; }
   .side { position: fixed; z-index: 4; inset: auto 0 0; padding: .35rem .75rem calc(.35rem + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); overflow: visible; } .brand, .goal, .side-foot { display: none; }
-  .nav { grid-template-columns: repeat(4, 1fr); } .nav button { position: relative; flex-direction: column; justify-content: center; gap: .1rem; min-height: 3.2rem; padding: 0; font-size: .85rem; } .nav button[aria-current] { box-shadow: none; } .nav b { position: absolute; top: .1rem; left: calc(50% + .8rem); margin: 0; font-size: .75rem; } #nav-jobs { display: none; }
+  .nav { grid-template-columns: repeat(5, 1fr); } .nav button { position: relative; flex-direction: column; justify-content: center; gap: .1rem; min-height: 3.2rem; padding: 0; font-size: .85rem; } .nav button[aria-current] { box-shadow: none; } .nav b { position: absolute; top: .1rem; left: calc(50% + .8rem); margin: 0; font-size: .75rem; } #nav-jobs { display: none; }
   main { padding: 1rem .9rem calc(5.5rem + env(safe-area-inset-bottom)); } .page { height: auto; } .head h1 { font-size: 1.45rem; }
   .find { flex: 1 1 10rem; } .chips { width: calc(100% + 1.8rem); margin: 0 -.9rem; padding: 3px .9rem; order: 3; } .filters { display: none; order: 4; } .filters.open { display: grid; grid-template-columns: 1fr 1fr; } .filters select { width: 100%; min-width: 0; }
   .split { display: block; } .list { overflow: visible; } .detail { display: none; border-radius: 0; box-shadow: none; }
@@ -200,3 +200,15 @@ dialog { border: 0; color: var(--ink); background: var(--panel); padding: 1.5rem
 #sync-setup ol { margin: .2rem 0 .8rem 1.3rem; padding: 0; } #sync-setup li { margin: .3rem 0; } #earlier { margin: .5rem 0 1rem; } #sync-line:empty { display: none; } .side-foot #sync-line + p { padding-top: 0; }
 #checked-small { display: none; color: var(--soft); } @media (max-width: 1250px) { #checked-small { display: block; } } #page-jobs .head > div { min-width: 0; }
 .drawer header.scored { grid-template-columns: auto 1fr auto auto; } .drawer > .why { margin: 1.25rem 0; } .describe { margin: 1rem 0; } .fields .switch { display: flex; } .fields p.ask { margin: 0; } .drawer .switch input { width: auto; }
+
+/* ---- Daily practice ---- */
+.daily { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) 21rem; gap: 1rem; align-content: start; align-items: start; padding-bottom: 1rem; }
+.quote { grid-column: 1 / -1; margin: 0; padding: 1rem .25rem 1.25rem; } .quote blockquote { margin: 0; max-width: 34ch; font-size: 1.9rem; line-height: 1.22; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; } .quote figcaption { margin-top: .6rem; color: var(--soft); }
+.theory { grid-column: 2; grid-row: 2; padding: 1.4rem 1.5rem; } .theory h4 { margin: 1rem 0 .15rem; font-size: 1rem; font-weight: 600; }
+.problems { grid-column: 1; grid-row: 2; display: grid; gap: 1rem; min-width: 0; } .problem { padding: 1.5rem 1.75rem 1.6rem; min-width: 0; }
+.daily .panel { box-shadow: none; } .daily h2 { font-size: .95rem; font-weight: 500; color: var(--soft); } .daily h3 { margin-bottom: .6rem; font-size: 1.3rem; line-height: 1.25; font-weight: 700; letter-spacing: -.015em; }
+.text { max-width: 44rem; line-height: 1.6; overflow-wrap: anywhere; } .text > * { margin: 0 0 .85rem; } .text ul { padding-left: 1.3rem; list-style: disc; } .text li { margin-bottom: .35rem; } .text li::marker { color: var(--soft); }
+.text pre { padding: .9rem 1rem; border-radius: 10px; background: var(--hover); overflow-x: auto; overflow-wrap: normal; font: .9rem/1.55 ui-monospace, Menlo, Consolas, monospace; } .text code { font: inherit; }
+.problem .row-btns { align-items: center; gap: .5rem .9rem; margin-top: .3rem; } .solution { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--line); } .solution > :last-child { margin-bottom: 0; }
+@media (max-width: 1150px) { .daily { grid-template-columns: minmax(0, 1fr); } .theory, .problems { grid-column: 1; grid-row: auto; } }
+@media (max-width: 900px) { .daily { overflow: visible; } .daily-head { flex-wrap: wrap; } #daily-days { width: 100%; } #daily-days button { flex: 1; justify-content: center; padding: 0 .3rem; white-space: nowrap; } .quote { padding: .5rem 0 .75rem; } .quote blockquote { font-size: 1.45rem; } .problem, .theory { padding: 1.15rem 1.1rem 1.25rem; } }
