@@ -45,6 +45,7 @@ GitHub Pages can't check a password, so the job data is encrypted before it is p
 - **Needs action**: jobs whose next step is due today or overdue.
 - **My data > Choose file**: pick `App/JobHubData/data.json` to bring in your Job Hunt Hub. Choosing it again later only adds what changed.
 - **My data > Backup**: the tracker lives in one browser on one device. Download a backup regularly, and use the same file to move to another device.
+- **Translate to English**: appears on adverts written in another language. Chrome and Edge on a computer translate on your device. Other browsers offer Google Translate.
 - **Copy advert**: copies the title, link and full text, ready to paste into Claude for a fit check and a tailored CV.
 
 ## Check the Workday employers from your Mac

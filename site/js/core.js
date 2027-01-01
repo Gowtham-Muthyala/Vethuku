@@ -48,8 +48,8 @@ export function daysAgo(date) {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
 export function plainText(html) {
-  const doc = new DOMParser().parseFromString((html || "").replace(/<li>/g, "<li>- ").replace(/<br>|<\/(p|li|h4|ul|ol)>/g, "$&\n"), "text/html");
-  return doc.body.textContent.replace(/\n{3,}/g, "\n\n").trim();
+  const doc = new DOMParser().parseFromString((html || "").replace(/<(ul|ol)\b[^>]*>/g, "\n$&").replace(/<li\b[^>]*>\s*/g, "$&- ").replace(/<br>|<\/(p|li|h4|ul|ol)>/g, "$&\n"), "text/html");
+  return doc.body.textContent.replace(/[ \t]+\n/g, "\n").replace(/^- {2,}/gm, "- ").replace(/\n{3,}/g, "\n\n").trim();
 }
 export const webLink = (value) => { try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; } catch { return ""; } };
 
@@ -86,6 +86,13 @@ export function logo(company, size = "") {
   const initials = () => { box.classList.add("text", "tone" + ([...key].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 5)); box.replaceChildren(((words[0]?.[0] || "?") + (words[1]?.[0] || "")).toUpperCase()); };
   if (file) box.append(el("img", { src: "logos/" + file, alt: "", loading: "lazy", onerror: initials })); else initials();
   return box;
+}
+
+/** The fit score as a small ring, used on cards and on the advert. */
+export function scoreRing(score, fit, size = "") {
+  const ring = el("span", { class: `score ${fit} ${size}`, role: "img", "aria-label": `${FIT[fit]}, ${score} out of 100`, title: `${FIT[fit]}, ${score} out of 100` }, el("b", {}, String(score)));
+  ring.style.setProperty("--score", score);
+  return ring;
 }
 
 // ---- 1e. Messages, copying, downloads ----------------------------------------

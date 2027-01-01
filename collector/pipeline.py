@@ -25,6 +25,7 @@ AGENCY = re.compile(r"recruit|staffing|randstad|\bhays\b|sthree|computer futures
                     r"adecco|harnham|hudson|talent|headhunt|personal(dienst|berat)|consult(ing)? partners|\bjobs?\b|akkodis|"
                     r"huxley|progressive|oxford knight|anson mccade|la fosse|nigel frank|tenth revolution|client server|understanding recruitment", re.I)
 OPEN_FEEDS = {"arbeitnow", "reed", "adzuna"}
+SAME_TEXT = 0.9  # how much of two adverts must match before they count as one opening
 
 
 def read_json(path, fallback):
@@ -86,18 +87,40 @@ def freshness(job):
     return job["posted"] or job["firstSeen"]
 
 
+def phrases(job):
+    """Every run of five words in the advert, leaving out its own place names. None when there is no text to compare."""
+    places = set(re.findall(r"\w+", job["location"].lower()))
+    words = [word for word in re.findall(r"\w+", to_text(job["jd"]).lower()) if word not in places]
+    return {tuple(words[n:n + 5]) for n in range(max(1, len(words) - 4))} if words else None
+
+
+def same_opening(kept, job):
+    """Both already share employer, title and country. Real repeats measured 92% alike or more, separate openings 87% or less."""
+    if job["source"] in OPEN_FEEDS and (kept["source"] not in OPEN_FEEDS or job["partial"]):
+        return True
+    one, two = phrases(kept), phrases(job)
+    return bool(one and two) and len(one & two) / len(one | two) >= SAME_TEXT
+
+
 def remove_duplicates(jobs):
-    """Same employer, title and country counts once. A company's own page beats a job feed."""
-    best = {}
-    for job in sorted(jobs, key=lambda j: (j["source"] in OPEN_FEEDS, j["partial"], -len(j["jd"]))):
+    """Show each opening once. A company's own page beats a job feed, and openings that only share a title stay separate."""
+    groups = {}
+    for job in sorted(jobs, key=lambda j: (j["source"] in OPEN_FEEDS, j["partial"], j["firstSeen"], j["id"])):
         title = re.sub(r"\([^)]*\)|[^a-z0-9+#]+", " ", job["title"].lower()).split()
         company = re.sub(r"\b(ltd|limited|gmbh|plc|inc|se|ag|bv|group)\b|[^a-z0-9]", "", job["company"].lower())
-        key = (company, " ".join(title), job["countries"][0])
-        if key not in best:
-            best[key] = job
-        elif job["location"] not in best[key]["location"]:
-            best[key]["location"] = f"{best[key]['location']}; {job['location']}"[:200]
-    return list(best.values())
+        openings = groups.setdefault("|".join((company, " ".join(title), job["countries"][0])), [])
+        kept = next((opening for opening in openings if same_opening(opening, job)), None)
+        if kept is None:
+            openings.append(job)
+            continue
+        kept.setdefault("copies", []).append({"id": job["id"], "ref": job["ref"]})
+        if job["location"] not in kept["location"]:
+            kept["location"] = f"{kept['location']}; {job['location']}"[:200]
+    for key, openings in groups.items():
+        if len(openings) > 1:
+            for job in openings:
+                job["group"] = key
+    return [job for openings in groups.values() for job in openings]
 
 
 def run_source(company, options, seen, now):

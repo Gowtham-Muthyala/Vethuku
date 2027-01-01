@@ -253,14 +253,32 @@ class MacCheck(unittest.TestCase):
 
 
 class Pipeline(unittest.TestCase):
-    def job(self, **changes):
-        base = {"source": "greenhouse", "partial": False, "jd": "x" * 50, "title": "Python Engineer", "company": "Acme Ltd", "countries": ["GB"], "location": "London"}
+    TEXT = " ".join(f"word{n}" for n in range(300))
+
+    def job(self, number=1, **changes):
+        base = {"id": f"id{number}", "ref": f"21000000{number}", "firstSeen": f"2026-12-0{number}", "source": "greenhouse", "partial": False, "jd": f"<p>{self.TEXT}</p>",
+                "title": "Python Engineer", "company": "Acme Ltd", "countries": ["GB"], "location": "London"}
         return {**base, **changes}
 
     def test_duplicates(self):
-        kept = pipeline.remove_duplicates([self.job(source="arbeitnow", company="ACME"), self.job(), self.job(location="Leeds"), self.job(countries=["DE"], location="Berlin")])
+        kept = pipeline.remove_duplicates([self.job(4, source="arbeitnow", company="ACME", jd="<p>Short copy</p>"), self.job(1), self.job(2, location="Leeds"),
+                                           self.job(3, countries=["DE"], location="Berlin")])
         self.assertEqual(sorted(j["location"] for j in kept), ["Berlin", "London; Leeds"])
-        self.assertTrue(all(j["source"] == "greenhouse" for j in kept))
+        self.assertTrue(all(j["source"] == "greenhouse" and "group" not in j for j in kept))
+        london = next(j for j in kept if j["countries"] == ["GB"])
+        self.assertEqual([c["id"] for c in london["copies"]], ["id2", "id4"])
+
+    def test_separate_openings_with_one_title_are_all_shown(self):
+        other_team = f"<p>{self.TEXT.replace('word1', 'team1', 60)}</p>"  # most of the text is shared, as with company boilerplate
+        small_edit = f"<p>{self.TEXT.replace('word150 ', 'edited ')}</p>"
+        kept = pipeline.remove_duplicates([self.job(1), self.job(2, jd=other_team), self.job(3, jd=small_edit)])
+        self.assertEqual([j["id"] for j in kept], ["id1", "id2"])
+        self.assertEqual(len({j["group"] for j in kept}), 1)
+        self.assertEqual(len(pipeline.remove_duplicates([self.job(1, jd=""), self.job(2, jd="")])), 2)  # nothing to compare, so nothing is hidden
+
+    def test_one_advert_in_two_cities_is_shown_once(self):
+        advert = lambda city: "<p>" + " ".join(f"word{n}" if n % 20 else city for n in range(100)) + "</p>"
+        self.assertEqual(len(pipeline.remove_duplicates([self.job(1, jd=advert("London")), self.job(2, location="Leeds", jd=advert("Leeds"))])), 1)
 
     def test_agency_adverts_are_left_out_of_open_feeds(self):
         raw = {"ref": "1", "company": "Hays Recruitment", "title": "Python Developer", "places": ["Berlin"], "posted": NOW, "html": JD, "url": "https://x.io/1"}

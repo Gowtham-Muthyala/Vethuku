@@ -93,7 +93,9 @@ main { min-width: 0; min-height: 0; padding: 1.25rem 1.25rem 1.25rem .25rem; }
 .ask { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .85rem 1rem; border-radius: 12px; background: var(--pick); margin-bottom: 1rem; }
 .why { padding: 1.1rem 1.25rem; border-radius: 14px; background: var(--hover); } .why h3 { font-size: 1.05rem; font-weight: 600; } .why p { margin-top: .7rem; }
 .ticks { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; margin-top: .55rem; } .ticks li { display: flex; align-items: center; gap: .35rem; } .ticks .i { color: var(--green); } .ticks.watch .i { color: var(--red); }
-.jd { padding-top: 1.4rem; line-height: 1.65; overflow-wrap: anywhere; } .jd h4 { font-size: 1.1rem; font-weight: 600; margin: 1.5rem 0 .4rem; } .jd p { margin: 0 0 .85rem; } .jd ul, .jd ol { margin: 0 0 1rem; padding-left: 1.25rem; list-style: disc; } .jd ol { list-style: decimal; } .jd li { margin-bottom: .35rem; } .jd li p { margin: 0; } .jd.plain { white-space: pre-wrap; }
+.jd { padding-top: 1.6rem; line-height: 1.65; overflow-wrap: anywhere; text-align: left; } .jd > :first-child { margin-top: 0; }
+.jd h4 { font-size: 1.12rem; line-height: 1.35; font-weight: 600; margin: 1.75rem 0 .5rem; } .jd p { margin: 0 0 .9rem; } .jd p:has(+ ul, + ol) { margin-bottom: .45rem; }
+.jd ul, .jd ol { margin: 0 0 1.1rem; padding-left: 1.35rem; list-style: disc outside; } .jd ol { list-style-type: decimal; } .jd li { margin: 0 0 .4rem; padding-left: .25rem; } .jd li::marker { color: var(--soft); } .jd li > ul, .jd li > ol { margin: .4rem 0 .2rem; }
 .foot { margin-top: 1.5rem; }
 .empty { padding: 2.5rem 1.5rem; max-width: 32rem; margin: 0 auto; text-align: center; } .empty h2 { font-size: 1.3rem; font-weight: 600; } .empty p { margin-top: .35rem; } .empty > .btn { margin-top: 1.1rem; } .empty .row-btns { justify-content: center; margin-top: 1.1rem; }
 
@@ -149,3 +151,11 @@ dialog { border: 0; color: var(--ink); background: var(--panel); padding: 1.5rem
 
 /* ---- Where a job came from ---- */
 .from { display: inline-flex; align-items: center; gap: .35rem; color: var(--soft); font-size: .88rem; } .from .i { width: 1em; height: 1em; }
+
+/* ---- Total number of jobs ---- */
+.tally { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0 .2rem .2rem; padding: .6rem .5rem .7rem; border-bottom: 1px solid var(--line); line-height: 1.35; } .tally strong { display: block; font-weight: 600; } .tally span { font-size: .92rem; } .tally .link { flex: none; min-height: 2.4rem; color: var(--link); font-weight: 500; }
+
+/* ---- Score on cards, and translation ---- */
+.score.small { width: 2.6rem; height: 2.6rem; flex: none; background: radial-gradient(closest-side, var(--ring, var(--panel)) 78%, transparent 80%), conic-gradient(var(--c) calc(var(--score) * 1%), var(--grey-bg) 0); } .score.small b { font-size: .88rem; font-weight: 600; }
+.row .row-text { flex: 1; } .row:hover { --ring: var(--hover); } .row[aria-current=true] { --ring: var(--pick); } .card .score { margin-left: auto; width: 2.2rem; height: 2.2rem; } .card .score b { font-size: .8rem; }
+.translate { margin: 1.4rem 0 0; justify-content: space-between; } .translate > span { flex: 1 1 16rem; } .translate strong { display: block; } .lines { white-space: pre-line; } .translate .btn:disabled { opacity: 1; }

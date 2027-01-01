@@ -1,9 +1,12 @@
 /* Part 2: the application tracker. Everything here stays in this browser. */
-import { $, DAY, ago, button, companyKey, copy, database, daysAgo, download, el, emptyBox, fromDay, icon, isoDay, logo, plainText, plural, settings, shortDate, sourceName, startOfToday, tidy, toast, webLink } from "./core.js";
+import { $, DAY, ago, button, companyKey, copy, database, daysAgo, download, el, emptyBox, fromDay, icon, isoDay, logo, plainText, plural, scoreRing, settings, shortDate, sourceName, startOfToday, tidy, toast, webLink } from "./core.js";
+import { tidyAdvert, tidyText } from "./format.js";
+import { readable, shownText } from "./translate.js";
 
 export const STAGES = ["To apply", "Applied", "Interviewing", "Offer", "Rejected"];
 const DONE = new Set(["Offer", "Rejected"]);
 const items = new Map();
+export const liveScores = new Map(); // tracked job id to its advert, for jobs saved before scores were kept
 const view = { layout: settings.read("layout", "board"), filter: "all", sort: ["updated", -1], more: {} };
 let onChange = () => {};
 
@@ -41,7 +44,7 @@ export function moveItem(item, status) {
 export function addFromJob(job, status) {
   const existing = items.get("job-" + job.id);
   if (existing) return moveItem(existing, status);
-  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, url: job.apply, salary: job.salary || "",
+  const blank = { id: "job-" + job.id, jobId: job.id, ref: job.ref, company: job.company, role: job.title, location: job.location, source: job.source, score: job.score, fit: job.fit, url: job.apply, salary: job.salary || "",
     recruiter: "", applied: "", next: "", nextDate: "", notes: "", jd: job.jd, createdAt: Date.now(), updatedAt: Date.now() };
   const item = { ...blank, ...stageChanges(blank, status) };
   store(item); onChange(); drawTracker();
@@ -53,9 +56,11 @@ export function makeMatcher() {
   const list = allItems(), byName = new Map(list.map((item) => [companyKey(item.company) + "|" + tidy(item.role), item]));
   const texts = list.map((item) => [`${item.url} ${item.role} ${item.ref || ""}`.toUpperCase(), item]);
   return (job) => {
-    const own = items.get("job-" + job.id); if (own) return { same: own };
-    const ref = job.ref.toUpperCase().replace(/^.*\//, "");
-    if (ref.length >= 6 && /\d{5}|[0-9A-F]{8}-/.test(ref)) {
+    // Repeats of one opening are merged by the collector, so any of their references counts.
+    for (const advert of [job, ...(job.copies || [])]) {
+      const own = items.get("job-" + advert.id); if (own) return { same: own };
+      const ref = advert.ref.toUpperCase().replace(/^.*\//, "");
+      if (ref.length < 6 || !/\d{5}|[0-9A-F]{8}-/.test(ref)) continue;
       for (const [text, item] of texts) {
         const at = text.indexOf(ref);
         if (at >= 0 && !/\d/.test(text[at - 1] || "") && !/\d/.test(text[at + ref.length] || "")) return { same: item };
@@ -110,7 +115,7 @@ export function exportHub() {
   if (!jobs.length) return toast("There are no new To apply jobs to send.");
   download(`found_jobs_${isoDay()}.json`, JSON.stringify(jobs.map((i) => ({ company: i.company, role: i.role, location: i.location, url: i.url, source: i.source ? sourceName(i.source) : "Job finder", dateFound: isoDay(new Date(i.createdAt)), jd: advertText(i) })), null, 1));
 }
-const advertText = (item) => item.jdText || plainText(item.jd);
+const advertText = (item) => item.jdText ? plainText(tidyText(item.jdText).innerHTML) : advertAsText(item.jd || "");
 
 // ---- 2d. Progress -----------------------------------------------------------
 export function appliedThisWeek() {
@@ -150,6 +155,7 @@ export function drawTracker() {
   if (!every.length) return $("tracker-body").replaceChildren(emptyBox("Your tracker is empty", "Save a job from the Jobs page, or bring in the list from your Job Hunt Hub.", el("p", { class: "row-btns" }, button("Bring in my Hub", "upload", () => $("data-dialog").showModal(), { class: "btn primary" }), button("Add a job", "plus", () => openItem()))));
   $("tracker-body").replaceChildren(list.length || view.layout === "board" ? (view.layout === "board" ? board(list) : table(list)) : emptyBox("Nothing matches", "Try another word or choose All."));
 }
+const ring = (item) => { const from = item.fit ? item : liveScores.get(item.id); return from ? scoreRing(from.score, from.fit, "small") : ""; };
 function board(list) {
   return el("div", { class: "board" }, STAGES.map((stage) => {
     const cards = list.filter((item) => item.status === stage).sort((a, b) => (isDue(b) - isDue(a)) || b.updatedAt - a.updatedAt), limit = view.more[stage] || 20;
@@ -160,7 +166,7 @@ function board(list) {
     }, el("h2", {}, stage, el("b", {}, String(cards.length))),
     el("div", { class: "cards" }, cards.slice(0, limit).map((item) => el("button", { type: "button", class: "card", draggable: "true", onclick: () => openItem(item.id),
       ondragstart: (event) => { event.dataTransfer.setData("text/plain", item.id); event.dataTransfer.effectAllowed = "move"; } },
-      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company), el("strong", {}, item.role || "No title"), el("span", { class: "meta" }, statusLine(item)))),
+      el("span", { class: "with-logo" }, logo(item.company, "small"), item.company, ring(item)), el("strong", {}, item.role || "No title"), el("span", { class: "meta" }, statusLine(item)))),
     cards.length > limit && button(`Show ${Math.min(20, cards.length - limit)} more`, null, () => { view.more[stage] = limit + 20; drawTracker(); }),
     !cards.length && el("p", { class: "soft none" }, { "To apply": "Save jobs to line them up here.", Applied: "Nothing waiting for a reply.", Interviewing: "Move a job here when they invite you.", Offer: "This is the goal.", Rejected: "None so far." }[stage])));
     return column;
@@ -192,21 +198,23 @@ export function openItem(id) {
       return el("label", { class: props.wide ? "wide" : "" }, label, input);
     };
     const note = el("span", { class: "soft", role: "status" }, isNew ? "" : `Changed ${ago(item.updatedAt)}`);
-    const fresh = isNew && !items.has(item.id);
+    const fresh = isNew && !items.has(item.id), saved = item.id.startsWith("job-") && item.status === "To apply"; // saved from the Jobs page, not applied to yet
+    const remove = () => { const gone = item; dialog.close(); removeItem(gone.id); toast(saved ? "Unsaved" : "Deleted from your tracker", () => { store(gone); onChange(); drawTracker(); }); };
     dialog.replaceChildren(
       el("header", {}, logo(item.company || "?", "large"), el("div", {}, el("h2", {}, item.role || (fresh ? "Add a job" : "No title")), el("p", { class: "soft" }, [item.company, item.location].filter(Boolean).join(", ")), item.source && el("p", { class: "soft from" }, icon("globe"), item.id.startsWith("hub-") ? item.source : sourceName(item.source))),
         el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => dialog.close() }, icon("x"))),
       el("div", { class: "stages", role: "group", "aria-label": "Stage" }, STAGES.map((stage) => el("button", { type: "button", "aria-pressed": String(item.status === stage), onclick: () => { item = fresh ? { ...item, ...stageChanges(item, stage) } : moveItem(item, stage); draw(); } }, stage))),
       !fresh && el("div", { class: "row-btns" }, link && el("a", { class: "btn" + (item.status === "To apply" ? " primary" : ""), href: link, target: "_blank", rel: "noopener noreferrer" }, icon("external-link"), item.status === "To apply" ? "Apply now" : "Open advert"),
-        text && button("Copy advert", "copy", () => copy(`${item.role}\n${item.company}\n${item.location}\n${item.url}\n\n${text}`))),
+        saved && button("Unsave", "bookmark", remove),
+        text && button("Copy advert", "copy", () => copy(`${item.role}\n${item.company}\n${item.location}\n${item.url}\n\n${shownText(text)}`))),
       el("form", { class: "fields", onsubmit: (event) => { event.preventDefault(); if (!fresh) return; if (!item.company || !item.role) return toast("Add the company and role first."); item.updatedAt = Date.now(); store(item); onChange(); drawTracker(); dialog.close(); toast("Added to your tracker"); } },
         fresh || item.id.startsWith("own-") ? [field("company", "Company", { required: true }), field("role", "Role", { required: true })] : null,
         field("next", "Next step", { placeholder: "Follow up, first call, technical round" }), field("nextDate", "Next step date", { type: "date" }),
         field("applied", "Applied on", { type: "date" }), field("salary", "Salary"), field("location", "Location"), field("recruiter", "Contact"),
         field("url", "Advert link", { type: "url", wide: true }), field("notes", "Notes", { rows: 5, wide: true, placeholder: "Which CV you sent, what they asked, how it went" }, "textarea"),
         fresh && el("button", { class: "btn primary" }, "Add to tracker")),
-      text && el("details", { class: "advert", open: item.status !== "Rejected" && text.length < 12000 }, el("summary", {}, "Saved advert"), item.jd ? advert(item.jd) : el("div", { class: "jd plain" }, text)),
-      !fresh && el("footer", {}, note, button("Delete", "trash-2", () => { const gone = item; dialog.close(); removeItem(gone.id); toast("Deleted from your tracker", () => { store(gone); onChange(); drawTracker(); }); })));
+      text && el("details", { class: "advert", open: item.status !== "Rejected" && text.length < 12000 }, el("summary", {}, "Saved advert"), readable(item.jdText ? tidyText(item.jdText) : advert(item.jd), item.role, draw)),
+      !fresh && el("footer", {}, note, !saved && button("Delete", "trash-2", remove)));
   };
   draw(); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0;
 }
@@ -218,8 +226,10 @@ export function advert(html) {
     if (!/^(P|UL|OL|LI|STRONG|EM|H4|BR)$/.test(node.tagName)) node.replaceWith(node.textContent); else for (const { name } of [...node.attributes]) node.removeAttribute(name);
   }
   box.append(...doc.body.childNodes);
-  return box;
+  return tidyAdvert(box);
 }
+/** The same advert as text, for copying and exporting. */
+export const advertAsText = (html) => plainText(advert(html).innerHTML);
 export function startTracker() {
   for (const node of document.querySelectorAll("[data-layout]")) node.addEventListener("click", () => { view.layout = node.dataset.layout; settings.write("layout", view.layout); drawTracker(); });
   $("tracker-search").addEventListener("input", drawTracker); $("add-job").addEventListener("click", () => openItem());
