@@ -1,6 +1,7 @@
 /* Part 3: the Jobs page. Reads the collected adverts and hands chosen ones to the tracker. */
 import { $, DAY, FIT, ago, button, copy, el, emptyBox, icon, isBoard, logo, plural, scoreRing, settings, sourceName, sourceShort, startOfToday, toast } from "./core.js";
 import { addFromJob, advert, advertAsText, liveScores, makeMatcher, openItem, removeItem } from "./tracker.js";
+import { saveShared } from "./store.js";
 import { readable, shownText } from "./translate.js";
 
 const COUNTRIES = { GB: "UK", IE: "Ireland", DE: "Germany", NL: "Netherlands", JP: "Japan" };
@@ -119,7 +120,7 @@ function track(job, status) {
   toast(status === "Applied" ? "Added to Applied. Reminder set for next week." : "Saved to your tracker", () => { removeItem("job-" + job.id); state.open = job.id; drawJobs(); });
 }
 function skip(job, on = true) {
-  const set = (value) => { if (value) state.skipped[job.id] = Date.now(); else for (const advert of [job, ...(job.copies || [])]) delete state.skipped[advert.id]; settings.write("skipped", state.skipped); };
+  const set = (value) => { if (value) state.skipped[job.id] = Date.now(); else for (const advert of [job, ...(job.copies || [])]) delete state.skipped[advert.id]; settings.write("skipped", state.skipped); saveShared(); };
   decide(job, () => set(on)); toast(on ? "Skipped" : "Back in your list", () => { set(!on); state.open = job.id; drawJobs(); });
 }
 function apply(job) { state.asking = job.id; setTimeout(drawDetail, 300); }
@@ -136,7 +137,7 @@ function drawDetail() {
     el("div", { class: "actions" }, el("a", { class: "btn primary big", id: "apply", href: job.apply, target: "_blank", rel: "noopener noreferrer", onclick: () => apply(job) }, "Apply now", icon("external-link")),
       button("Save", "bookmark", () => track(job, "To apply")), skipped ? button("Put back", "check", () => skip(job, false)) : button("Skip", "eye-off", () => skip(job)),
       button("Copy advert", "copy", () => copy(`${job.title}\n${job.company}\n${job.location}\n${job.url}\n\n${shownText(advertAsText(job.jd))}`))),
-    state.asking === job.id && el("div", { class: "ask", role: "status" }, el("strong", {}, "Did you apply?"), button("Yes, track it", "check", () => track(job, "Applied"), { class: "btn primary" }), button("Not yet", null, () => { state.asking = null; drawDetail(); })),
+    state.asking === job.id && el("div", { class: "ask", role: "status" }, el("strong", {}, "Did you apply?"), button("Yes, track it", "check", () => track(job, "Applied"), { class: "btn primary" }), button("Yes, and attach resume", "paperclip", () => { track(job, "Applied"); openItem("job-" + job.id); $("resume-part")?.scrollIntoView({ block: "center" }); }), button("Not yet", null, () => { state.asking = null; drawDetail(); })),
     job.link.similar && el("p", { class: "ask" }, `You already have this title at ${job.company}: ${job.link.similar.status}. This looks like a separate advert.`, button("See it", null, () => openItem(job.link.similar.id))),
     same.length > 1 && el("p", { class: "ask" }, `${job.company} has ${same.length} separate openings with this title. This is number ${same.indexOf(job) + 1}.`, others.length > 0 && button("See the next one", null, () => openJob((others.find((other) => same.indexOf(other) > same.indexOf(job)) || others[0]).id))),
     el("section", { class: "why" }, el("h3", {}, `Why it’s a ${FIT[job.fit].toLowerCase()}`),

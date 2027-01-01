@@ -57,7 +57,7 @@ def write_email(jobs, site):
                     f'<a href="{escape(job["apply"])}" style="display:inline-block;background:#1f4bff;color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:8px">Apply now</a>'
                     f'&nbsp;&nbsp; <a href="{escape(page)}" style="color:#1f4bff">Full advert and tracker</a></div>')
     more = f"And {len(jobs) - MOST} more on the site: {site}" if len(jobs) > MOST else ""
-    note = "Each job is emailed once. To stop these emails, open My data on the site and change Email alerts."
+    note = "Each job is emailed once. To stop these emails, open Settings on the site and change Email alerts."
     page = f'<div style="font:16px/1.5 system-ui,sans-serif;color:#10162b;max-width:600px">{"".join(html)}<p>{escape(more)}</p><p style="color:#4a5068;font-size:14px">{note}</p></div>'
     return " ".join(subject.split())[:180], "\n".join([*text, more, note]), page
 

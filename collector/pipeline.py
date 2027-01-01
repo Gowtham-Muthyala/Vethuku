@@ -205,6 +205,14 @@ def from_mac(companies, path, email, code, seen, now):
     return results
 
 
+def sync_setup():
+    """The access key for the private data repository. It is only ever written inside the encrypted file, never printed."""
+    token, here = os.environ.get("SYNC_TOKEN", "").strip(), os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or "/" not in here:
+        return None
+    return {"token": token, "repo": os.environ.get("SYNC_REPO", "").strip() or f"{here.split('/')[0]}/vethuku-data"}
+
+
 def email_matches(email, code):
     """Runs after the site is published. A failed email is tried again at the next check."""
     data = unseal((ROOT / "site/data/jobs.bin").read_bytes(), email, code)
@@ -299,7 +307,7 @@ def main(now=None, arguments=()):
     logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
     shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
     data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown}
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown, "sync": sync_setup()}
     write_locked(output, data, email, code, data["repository"])
     print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0

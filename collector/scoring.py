@@ -87,31 +87,61 @@ def local_language(text):
 
 
 # ---- 4c. Fit score --------------------------------------------------------
-STRONG, GOOD = 75, 55
-INSURANCE = "Insurance or actuarial"
-PLUS = [
-    (8, INSURANCE, r"insur(ance|er|tech)|actuar|underwrit|annuit|pension"),
-    (10, "Risk, pricing or trading data", r"\brisk\b.{0,40}(model|engine|platform|analytic|system|calculat)|pricing|reconcil|valuation|derivativ|"
-                                       r"market data|trade lifecycle|\bp&l\b|\bpnl\b|portfolio analytics|regulatory report|quantitative"),
-    (7, "Python web APIs", r"fast\s?api|django|flask"),
-    (6, "Pandas or NumPy", r"pandas|numpy|polars"),
-    (4, "SQL data stores", r"\bsql\b|postgres|snowflake"),
-    (4, "Dashboards", r"streamlit|plotly|\bdash\b"),
-    (4, "Automation or internal tools", r"internal tool|automation|self-service|modernis|moderniz"),
-    (3, "AWS or Azure", r"\baws\b|\bazure\b"),
-    (3, "Docker or CI/CD", r"docker|ci/cd|continuous integration"),
-    (3, "Microservices or REST", r"micro-?services|\brest(ful)?\b|event-driven"),
-]
-MINUS = [
-    (-6, "Asks for Kubernetes", r"kubernetes|\bk8s\b"),
-    (-6, "Asks for Terraform", r"terraform|infrastructure as code"),
-    (-8, "Big-data platform skills", r"databricks|\bspark\b|delta lake|iceberg|hadoop"),
-    (-7, "LLM or ML building", r"\brag\b|langchain|langgraph|fine-?tun|vector (database|store|search)|pytorch|tensorflow|agentic framework"),
-    (-10, "Trading-desk background", r"front[- ]office|trading desk|desk quant|work(ing)? directly with traders"),
-]
+# The score is mostly one question: of the tools this advert names, how many do you have?
+# The number is how much naming that tool counts towards a match, from 0 to 1. Change it as your skills grow.
+STRONG, GOOD = 80, 60
+SKILLS = [(name, have, re.compile(pattern, I)) for name, have, pattern in [
+    ("Python", 1, r"\bpython ?3?\b"), ("SQL", 1, r"\bsql\b|postgres\w*|\bmysql\b|\boracle\b"), ("Snowflake", 1, r"snowflake"), ("Pandas or NumPy", 1, r"pandas|numpy|polars"),
+    ("Python web APIs", 1, r"fast\s?api|flask|django"), ("APIs or microservices", 1, r"micro-?\s?services?|\brest(ful)?\b|\bapis?\b|event-driven"),
+    ("AWS or Azure", 1, r"\baws\b|\bazure\b|cloud (provider|platform|native|technolog|service)\w*"), ("Docker", 1, r"docker|containeri[sz]"), ("CI/CD", 1, r"ci\s?/\s?cd|continuous (integration|delivery)|jenkins|github actions"),
+    ("Automated testing", 1, r"unit test\w*|automated test\w*|\btdd\b|\bbdd\b|test-driven|pytest"), ("Redis", 1, r"\bredis\b"), ("Streamlit or Plotly", 1, r"streamlit|plotly"),
+    ("ETL or data pipelines", 1, r"\betl\b|\belt\b|data (pipeline|transformation|integration|quality|model)\w*"), ("AI coding tools", 1, r"copilot|claude code|\bcursor\b|ai[- ](assisted|coding)"),
+    ("TypeScript or React", .5, r"typescript|\breact(\.?js)?\b"), ("JavaScript", .5, r"javascript|node\.?js"), ("LLM features", .4, r"\bllms?\b|generative ai|gen ?ai\b|openai|prompt engineering"), ("Machine learning", .4, r"machine learning|scikit|sklearn|data science"),
+    ("AI agents", .2, r"agentic|ai agents?|langchain|langgraph|\brag\b|vector (database|store|search)|\bmcp\b"), ("NoSQL", .5, r"nosql|mongo\w*|dynamo\w*|cassandra"), ("Java", .2, r"\bjava\b(?!\s*script)|spring boot|\bspring\b(?= (framework|batch|mvc))"),
+    ("Kubernetes", 0, r"kubernetes|\bk8s\b|\beks\b|\baks\b|\bhelm\b"), ("Terraform", 0, r"terraform|infrastructure[- ]as[- ]code|\biac\b"), ("Spark or Databricks", 0, r"\bspark\b|pyspark|databricks|delta lake|hadoop|iceberg"),
+    ("Kafka", 0, r"\bkafka\b|flink"), ("Airflow or dbt", 0, r"airflow|\bdbt\b|dagster|prefect"), ("Google Cloud", 0, r"\bgcp\b|google cloud|bigquery"), ("Deep learning", 0, r"pytorch|tensorflow|\bjax\b|keras|hugging ?face|fine-?tun\w*|computer vision|reinforcement learning"),
+    ("Palantir Foundry", 0, r"foundry|palantir"), ("C++", 0, r"c\+\+"), ("C#/.NET", 0, r"c#|\.net\b|dotnet"), ("Go", 0, r"\bgolang\b|\bgo\b(?=\s*(,|/|\)|developer|engineer|lang|\())|(?<=\bin )Go\b(?! to)"),
+    ("Rust", 0, r"\brust\b"), ("Scala", 0, r"\bscala\b"), ("Kotlin", 0, r"\bkotlin\b"), ("Ruby", 0, r"\bruby\b|\brails\b"), ("PHP", 0, r"\bphp\b|laravel"), ("Elasticsearch", 0, r"elastic\s?search|opensearch"),
+    ("Monitoring tools", .3, r"grafana|prometheus|datadog|opentelemetry|open telemetry|splunk"), ("Test frameworks", 0, r"selenium|playwright|cypress"), ("Linux systems", .3, r"\blinux\b"),
+]]
+LANGUAGES = {"Python", "TypeScript or React", "JavaScript", "Java", "C++", "C#/.NET", "Go", "Rust", "Scala", "Kotlin", "Ruby", "PHP"}
+SHOWN = 6  # how many to list on the card for each side
+
+# An advert is read in parts, because the same word means less in "About us" than under "Requirements".
+_PARTS = [(part, re.compile(rf"^\W*({words})", I)) for part, words in [
+    ("optional", r"nice[- ]to[- ]have|preferred|desirable|desired|bonus|good to have|great to have|it would be (nice|great)|would be (a plus|nice)|extra points|advantageous|von vorteil"),
+    ("background", r"about (us|the company|[A-Z][\w.]+$)|who we are|our (company|mission|story|values|culture)|why (join|engineers|us|work)|what (we offer|you.ll get)|benefits|perks|we offer|how we (hire|work)|equal opportunit|job (identification|category)|business unit"),
+    ("required", r"(key |job |main |core |basic |minimum )?(requirement|qualification|skills|experience\b)|required|minimum|essential|must[- ]have|you (might|have|bring|are|should|will have)|who you are|what (you.ll (need|bring)|you (need|bring)|we.re looking for)|we.re looking for|your (profile|skills|experience)|dein profil|anforderungen"),
+    ("duties", r"what you.?(ll| will)? (do|be|work)|(key |job |main |core |your )?(responsibilit|duties|tasks)|the role|about (the|this) (role|job|team)|your (role|task|day|impact)|you.ll|you will|job description|deine aufgaben|day[- ]to[- ]day"),
+]]
+_SOFT = re.compile(r"\bplus\b|advantage|nice to have|familiar|exposure|awareness|working knowledge|basic (knowledge|understanding)|ideally|preferabl|preferred|desirable|bonus|beneficial|interest in|willing", I)
+_EITHER = re.compile(r"\bor\b|and/or|one or more|such as|e\.g\.|similar|equivalent|at least one|any of", I)
+SOFT = .35  # a nice-to-have counts about a third as much as a requirement
+
 # Words that surround "health insurance" and "pension" when they are staff benefits and not the job.
 _BENEFITS = re.compile(r"benefits|perks|holidays?\b|vacation|days off|annual leave|sick (leave|pay)|parental|maternity|paternity|dental|medical|bonus|salary|assistance program|"
-                       r"well-?being|\bgym\b|contribut\w+|401\s?\(?k|cycle|birthday|relocation|childcare", I)
+                       r"well-?being|\bgym\b|contribut\w+|401\s?\(?k|cycle|birthday|relocation|childcare|healthcare|stock option|\bequity\b|hybrid|sponsorship", I)
+INSURANCE = "Insurance or actuarial"
+DOMAIN = [(points, label, re.compile(pattern, I)) for points, label, pattern in [
+    (8, INSURANCE, r"insur(ance|er|tech)|actuar|underwrit|annuit|pension"),
+    (8, "Risk, pricing or trading data", r"\brisk\b.{0,40}(model|engine|platform|analytic|system|calculat)|pricing|reconcil|valuation|derivativ|market data|trade lifecycle|\bp&l\b|\bpnl\b|portfolio analytics|regulatory report|quantitative"),
+    (4, "Automation or internal tools", r"internal tool|automat(e|ing) |process automation|self-service|modernis|moderniz"),
+    (4, "Owning features end to end", r"end[- ]to[- ]end|idea to production|own what you (ship|build)|ownership of"),
+]]
+# Three or more signs mean the job itself is in another field, even when it also asks for Python.
+OTHER_FIELDS = [(label, points, [re.compile(pattern, I) for pattern in patterns]) for label, points, patterns in [
+    ("Embedded or vehicle hardware work", 45, (
+        r"\bembedded (software|systems?|linux|platform|development|c\b|engineer)", r"firmware", r"autosar", r"\bqnx\b|\brtos\b|real-time operating", r"yocto|device trees?|bootloader|board support|\bbsps?\b",
+        r"\bi2c\b|\bspi\b|\bcan (bus|fd)\b|\bcan, (ethernet|lin|spi)|flexray", r"microcontroller|\bsocs?\b(?! (2|ii|analyst|type))", r"\bhil\b|hardware[- ]in[- ]the[- ]loop", r"iso 26262|functional safety",
+        r"\bfpga\b|verilog|vhdl|\bvlsi\b", r"\badas\b|autonomous (driving|vehicle)|sensor fusion|lidar", r"oscilloscope|hardware debug|jtag", r"\bplcs?\b|\bscada\b", r"\bros ?2\b|robotics")),
+    ("Machine learning specialist work", 25, (
+        r"pytorch|tensorflow|\bjax\b|keras", r"computer vision|speech|reinforcement learning|recommend(er|ation) system", r"\bvllm\b|tensorrt|quanti[sz]ation|\bgpus?\b", r"train(ing)? (and \w+ )?(models|neural|ml)|model training|retraining",
+        r"mlops|\bmlflow\b|sagemaker|vertex ai|feature store", r"publications|neurips|\bphd\b", r"fine-?tun\w*|embeddings|vector (database|store|search)", r"deep learning|neural network")),
+]]
+_DESK = re.compile(r"trading desk|desk quant|work(ing)? directly with traders|front[- ]office (experience|background)|experience (in|with|on) (the )?front[- ]office", I)
+_BUILDS_INFRA = re.compile(r"(build|develop|own|manag|operat|design|maintain)\w*[^.\n]{0,40}(kubernetes|terraform)[^.\n]{0,30}(operators?|modules?|platform|clusters?)|site reliability|strong terraform|kubernetes operators?", I)
+_YEARS = re.compile(r"\b(1[0-9])\s*\+?\s*(?:or more )?years?[^.\n]{0,40}(experience|engineering|development)", I)
+_CLEARANCE = re.compile(r"\b(sc|dv|security) clear(ed|ance)\b", I)
 
 
 def about_the_work(pattern, text):
@@ -123,79 +153,88 @@ def about_the_work(pattern, text):
     return False
 
 
-# Three or more of these mean the job itself is in another field, even when it also asks for Python.
-OTHER_FIELD = ("Embedded or vehicle hardware work", [re.compile(pattern, I) for pattern in (
-    r"\bembedded (software|systems?|linux|platform|development|c\b|engineer)", r"firmware", r"autosar", r"\bqnx\b|\brtos\b|real-time operating", r"yocto|device trees?|bootloader|board support|\bbsps?\b",
-    r"\bi2c\b|\bspi\b|\bcan (bus|fd)\b|\bcan, (ethernet|lin|spi)|flexray", r"microcontroller|\bsocs?\b(?! (2|ii|analyst|type))", r"\bhil\b|hardware[- ]in[- ]the[- ]loop", r"iso 26262|functional safety",
-    r"\bfpga\b|verilog|vhdl|\bvlsi\b", r"\badas\b|autonomous (driving|vehicle)|sensor fusion|lidar", r"oscilloscope|hardware debug|jtag", r"\bplcs?\b|\bscada\b", r"\bros ?2\b|robotics")])
-_PLUS = [(points, label, re.compile(pattern, I)) for points, label, pattern in PLUS]
-_MINUS = [(points, label, re.compile(pattern, I)) for points, label, pattern in MINUS]
-_YEARS = re.compile(r"\b(1[0-9])\s*\+?\s*(?:or more )?years?[^.\n]{0,40}(experience|engineering|development)", I)
-_CLEARANCE = re.compile(r"\b(sc|dv|security) clear(ed|ance)\b", I)
+def named_skills(title, text):
+    """Every tool the advert names, with how firmly it asks: 1 for a requirement, less for a nice-to-have."""
+    named, part = {}, "duties"
+    for line in [title, *re.split(r"\n|(?<=[.;])\s+(?=[A-Z])", text)]:
+        if line is not title and len(line) < 90:
+            part = next((name for name, heading in _PARTS if heading.search(line)), part)
+        here = [(name, have) for name, have, pattern in SKILLS if pattern.search(line)]
+        if len(here) > 1 and _EITHER.search(line):  # "Go, Python and/or Java": having one is enough
+            best = max((have for name, have in here if name in LANGUAGES), default=0)
+            here = [(name, have) for name, have in here if name not in LANGUAGES or have >= best]
+        where = "title" if line is title else "optional" if part != "background" and _SOFT.search(line) else part
+        for name, _ in here:
+            named.setdefault(name, set()).add(where)
+    asked = {}
+    for name, places in named.items():
+        firm = places & {"title", "required"} or ("duties" in places and "optional" not in places)
+        asked[name] = 1 if firm else SOFT
+    return asked
 
 
 def assess(title, text):
-    """Return score details, or None when the advert is not a Python role."""
+    """Return score details, or None when the advert never mentions Python."""
     python_hits = len(PYTHON.findall(title + "\n" + text))
     if not python_hits:
         return None
-    score, good, watch = 40, [], []
-    if PYTHON.search(title):
-        score += 20
-        good.append("Python in the title")
-    elif python_hits >= 3:
-        score += 10
-        good.append("Python throughout the advert")
-    elif python_hits == 1:
-        score -= 10
-        watch.append("Python is mentioned only once")
+    in_title, everything = bool(PYTHON.search(title)), title + "\n" + text
+    have, asked = {name: amount for name, amount, _ in SKILLS}, named_skills(title, text)
+    held = sum(weight * have[name] for name, weight in asked.items())
+    # Two invisible half-matches keep an advert that names only one or two tools near the middle.
+    match = (held + 1) / (sum(asked.values()) + 2)
+    score = 10 + 70 * match + (12 if in_title else 6 if python_hits >= 3 else 0)
+    firm = sorted(asked, key=lambda name: -asked[name])
+    good = [name for name in firm if have[name] >= 1]
+    watch = [f"{'Asks for' if asked[name] == 1 else 'Nice to have:'} {name}" + (" (you have some)" if have[name] >= .4 else "") for name in firm if have[name] < 1]
+    extra, warn = [], []
 
-    for points, label, pattern in _PLUS:
+    for points, label, pattern in DOMAIN:
         if about_the_work(pattern, text) if label == INSURANCE else pattern.search(text):
             score += points
-            good.append(label)
-    for points, label, pattern in _MINUS:
-        if pattern.search(text):
-            score += points
-            watch.append(label)
-
-    label, signs = OTHER_FIELD
-    if sum(bool(sign.search(title + "\n" + text)) for sign in signs) >= 3:
-        score -= 40
-        watch.append(label)
-
-    counts = {name: len(pattern.findall(title + "\n" + text)) for name, pattern in _LANGUAGE_RE.items()}
-    rival = max(counts, key=counts.get)
-    if counts[rival] > python_hits and not PYTHON.search(title):
+            extra.append(label)
+    if asked.get("Python", 0) < 1:
         score -= 20
-        watch.append(f"{rival} looks like the main language")
-    elif any(pattern.search(title) for pattern in _LANGUAGE_RE.values()):
-        score -= 8
-        watch.append("Shared with another language")
-    if _YEARS.search(text):
-        score -= 8
-        watch.append("Asks for 10+ years")
-    if re.search(r"\b(principal|distinguished|staff)\b", title, I):
-        score -= 5
-        watch.append("Very senior title")
-    if _CLEARANCE.search(text):
-        score -= 30
-        watch.append("Security clearance")
+        warn.append("Python is only a nice-to-have")
+    elif python_hits == 1:
+        score -= 6
+        warn.append("Python is mentioned only once")
+    for label, points, signs in OTHER_FIELDS:
+        if sum(bool(sign.search(everything)) for sign in signs) >= 3:
+            score -= points
+            warn.append(label)
+    counts = {name: len(pattern.findall(everything)) for name, pattern in _LANGUAGE_RE.items()}
+    rival = max(counts, key=counts.get)
+    if counts[rival] > python_hits + 1 and not in_title:
+        score -= 20
+        warn.append(f"{rival} looks like the main language")
+    else:
+        other = min((match.start() for pattern in _LANGUAGE_RE.values() if (match := pattern.search(title))), default=None)
+        if other is not None:  # the language named first is usually the real one
+            first = not in_title or other < PYTHON.search(title).start()
+            score -= 18 if first else 10
+            warn.append("Another language comes first" if first else "Shared with another language")
+    for points, label, found in ((10, "Trading-desk background", _DESK.search(text)), (15, "Running infrastructure is part of the job", _BUILDS_INFRA.search(text)),
+                                 (8, "Asks for 10+ years", _YEARS.search(text)), (30, "Security clearance", _CLEARANCE.search(text)),
+                                 (8, "Very senior title", re.search(r"\b(principal|distinguished|staff|senior lead|sr\.? lead|snr\.? lead)\b", title, I))):
+        if found:
+            score -= points
+            warn.append(label)
 
     visa, language = visa_status(text), local_language(text)
     if visa == "yes" and score >= GOOD:  # a welcome extra, but it can't turn a poor match into a good one
-        score += 8
+        score += 5
     elif visa == "no":
         score -= 30
     if language:
         score -= 35
-        watch.append(f"Needs {language}")
+        warn.append(f"Needs {language}")
 
-    score = max(0, min(100, score))
+    score = round(max(0, min(100, score)))
     return {
         "score": score,
         "fit": "strong" if score >= STRONG else "good" if score >= GOOD else "stretch",
-        "good": good, "watch": watch, "visa": visa, "language": language, "cv": suggested_cv(title),
+        "good": (extra + good)[:SHOWN + 2], "watch": warn + watch[:SHOWN], "visa": visa, "language": language, "cv": suggested_cv(title),
     }
 
 

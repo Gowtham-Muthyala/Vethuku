@@ -53,28 +53,18 @@ export function plainText(html) {
 }
 export const webLink = (value) => { try { const url = new URL(value); return ["https:", "http:"].includes(url.protocol) ? url.href : ""; } catch { return ""; } };
 
-// ---- 1c. Storage: small settings in localStorage, the tracker in IndexedDB ------
+// ---- 1c. Small settings. The tracker and resumes are in store.js ------
 export const settings = {
   read(key, fallback) { try { return JSON.parse(localStorage.getItem("jobfinder." + key)) ?? fallback; } catch { return fallback; } },
   write(key, value) { try { localStorage.setItem("jobfinder." + key, JSON.stringify(value)); } catch { /* private window: settings last for this visit */ } },
 };
-const request = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
-async function shelf(mode, name = "items") {
-  shelf.db ??= (() => {
-    const open = indexedDB.open("jobfinder", 1);
-    open.onupgradeneeded = () => { open.result.createObjectStore("items", { keyPath: "id" }); open.result.createObjectStore("keys"); };
-    return request(open);
-  })();
-  return (await shelf.db).transaction(name, mode).objectStore(name);
+// ---- Theme: follows the device unless you choose one in Settings ----
+const metas = [...document.querySelectorAll("meta[name=theme-color]")], own = metas.map((meta) => meta.media);
+export function setTheme(theme = settings.read("theme", "auto")) {
+  if (theme === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  metas.forEach((meta, n) => { meta.media = theme === "auto" ? own[n] : own[n].includes(theme) ? "all" : "not all"; }); settings.write("theme", theme);
 }
-export const database = {
-  async all() { return request((await shelf("readonly")).getAll()); },
-  async put(items) { const store = await shelf("readwrite"); await Promise.all(items.map((item) => request(store.put(item)))); },
-  async readKey() { return request((await shelf("readonly", "keys")).get("signin")); },
-  async keepKey(value) { return request((await shelf("readwrite", "keys")).put(value, "signin")); },
-  async forgetKey() { return request((await shelf("readwrite", "keys")).delete("signin")); },
-  async remove(id) { return request((await shelf("readwrite")).delete(id)); },
-};
+setTheme();
 
 // ---- 1d. Logos, with initials when there is none ---------------------------
 let logos = new Map();
@@ -102,8 +92,8 @@ export function toast(message, undo) {
   box.replaceChildren(el("span", {}, message), ...(undo ? [el("button", { type: "button", onclick: () => { box.hidden = true; undo(); } }, "Undo")] : []));
   box.hidden = false; timer = setTimeout(() => { box.hidden = true; }, undo ? 6000 : 3500);
 }
-export async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Advert copied"); } catch { toast("Copying is blocked in this browser. Select the text instead."); }
+export async function copy(text, done = "Advert copied") {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast("Copying is blocked in this browser. Select the text instead."); }
 }
 export function download(name, text, type = "application/json") {
   const link = el("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name });

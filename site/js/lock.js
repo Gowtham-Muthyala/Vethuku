@@ -1,6 +1,7 @@
 /* Part 5: sign-in. Opens the data that collector/lock.py encrypted.
    There is no password check to skip: without the right email and code the data stays unreadable. */
-import { $, database } from "./core.js";
+import { $ } from "./core.js";
+import { makeVault, signin, useVault } from "./store.js";
 
 const HEADER = 23, NONCE = 12, KEEP = 30 * 864e5, VISIT = 12 * 36e5;
 const DATA = "data/jobs.bin";
@@ -27,13 +28,14 @@ const tabMark = {
   read() { try { return sessionStorage.getItem("jobfinder.tab"); } catch { return null; } },
   write(mark) { try { sessionStorage.setItem("jobfinder.tab", mark); } catch { /* storage blocked: each refresh asks again */ } },
 };
-async function remember(key, keep, earlier) {
-  if (keep) return database.keepKey({ key, until: Date.now() + KEEP });
+async function remember(key, vault, keep, earlier) {
+  if (keep) return signin.keep({ key, vault, until: Date.now() + KEEP });
   const tab = earlier?.tab || crypto.randomUUID(); // another open tab may still use the earlier mark
   tabMark.write(tab);
-  return database.keepKey({ key, until: Date.now() + VISIT, tab });
+  return signin.keep({ key, vault, until: Date.now() + VISIT, tab });
 }
-export async function signOut() { await database.forgetKey().catch(() => {}); location.reload(); }
+let account = ""; export const signedInAs = () => account;
+export async function signOut() { await signin.forget().catch(() => {}); location.reload(); }
 
 /** Resolves with the opened data once the right email and code are given (or remembered). */
 export async function signIn() {
@@ -42,13 +44,15 @@ export async function signIn() {
   try { bytes = await download(); } catch (error) {
     problem = error.message === "none" ? "No jobs have been published yet. Wait for the first check to finish, then refresh." : "The data didn’t load. Check your connection and refresh.";
   }
-  const kept = await database.readKey().catch(() => null);
+  const kept = await signin.read().catch(() => null);
   const otherTab = kept?.tab && kept.tab !== tabMark.read();
-  if (kept && kept.until > Date.now() && !otherTab) {
+  if (kept && !kept.vault) problem ||= "Sign in once more. Your tracker and resumes are now encrypted with your code.";
+  if (kept?.vault && kept.until > Date.now() && !otherTab) {
+    await useVault(kept.vault);
     if (!bytes) return null; // signed in before, but the job list is unreachable: the tracker still opens
-    try { return await openData(bytes, kept.key); } catch { problem = "Your email or code was changed. Sign in with the new one."; }
+    try { return await openData(bytes, kept.key); } catch { problem = "Your email or code was changed. Sign in with the new one."; await signin.retire(kept.vault).catch(() => {}); }
   }
-  if (kept && (!otherTab || kept.until <= Date.now())) await database.forgetKey().catch(() => {});
+  else if (kept && (!otherTab || kept.until <= Date.now())) await signin.forget().catch(() => {});
 
   $("signin").hidden = false; note.textContent = problem; send.disabled = !bytes; if (bytes) $("signin-email").focus();
   $("signin-show").addEventListener("click", () => {
@@ -61,7 +65,8 @@ export async function signIn() {
     try {
       const view = new DataView(bytes.buffer), key = await makeKey($("signin-email").value, $("signin-code").value, bytes.slice(3, 19), view.getUint32(19));
       const data = await openData(bytes, key);
-      await remember(key, $("signin-keep").checked, otherTab && kept).catch(() => {});
+      const vault = await makeVault($("signin-email").value, $("signin-code").value); await useVault(vault); account = $("signin-email").value;
+      await remember(key, vault, $("signin-keep").checked, otherTab && kept).catch(() => {});
       form.reset(); $("signin").hidden = true; resolve(data);
     } catch (error) {
       const length = $("signin-code").value.trim().length;

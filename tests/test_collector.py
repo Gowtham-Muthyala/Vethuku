@@ -337,6 +337,21 @@ class Pipeline(unittest.TestCase):
         for work in ("You build our life insurance pricing platform.", "Model annuity and pension risk for a large insurer."):
             self.assertIn(label, assess("Software Engineer", python + work + " " * 400 + perks)["good"])
 
+    def test_fit_follows_the_required_skills(self):
+        def score(title, *lines):
+            return assess(title, "\n".join(lines))
+        product = score("Product Engineer", "Build front ends, APIs and agents in TypeScript and Python", "You might be a fit if you", "Write strong TypeScript (React or similar) and Python",
+                        "Like owning a feature from idea to production", "Nice to have", "Data engineering with PySpark or SQL", "What we offer", "Private healthcare", "Pension scheme", "Hybrid office, visa sponsorship available")
+        self.assertEqual(product["fit"], "good")
+        self.assertNotIn("Insurance or actuarial", product["good"])
+        self.assertIn("Nice to have: Spark or Databricks", product["watch"])
+        self.assertEqual(score("Senior Python Developer", "Pricing services for insurers", "Requirements", "Python, FastAPI, SQL, Pandas", "Docker, CI/CD and AWS", "Nice to have", "Kubernetes")["fit"], "strong")
+        java = score("Software Engineer", "Requirements", "Strong Java and Spring Boot, Kafka, Kubernetes", "Nice to have", "Python for scripting")
+        self.assertEqual((java["fit"], "Python is only a nice-to-have" in java["watch"]), ("stretch", True))
+        self.assertEqual(score("Software Engineer", "Requirements", "Go, Terraform and Kubernetes operators", "Some Python")["fit"], "stretch")
+        either = score("Software Engineer", "Requirements", "One major language: Go, Python and/or Java", "SQL, AWS, Docker, CI/CD, microservices")
+        self.assertEqual([w for w in either["watch"] if "Java" in w or "Go" in w], [])
+
     def test_embedded_jobs_are_a_poor_fit(self):
         advert = ("Bring up software on NVIDIA Drive and Qualcomm SoCs. Strong C/C++, Bash, and Python. Yocto, bootloaders, device trees, QNX and Adaptive AUTOSAR. "
                   "CAN, Ethernet, SPI, I2C. HIL and CI/CD automation. Docker. Visa sponsorship provided.")
@@ -345,6 +360,24 @@ class Pipeline(unittest.TestCase):
         self.assertIn("Embedded or vehicle hardware work", result["watch"])
         finance = assess("Python Engineer", "Python and pandas pricing services for autonomous vehicle insurance. Visa sponsorship provided.")
         self.assertNotIn("Embedded or vehicle hardware work", finance["watch"])
+
+    def test_sync_key_is_only_written_inside_the_locked_file(self):
+        secret = "github_pat_SECRETKEY"
+        board = {"jobs": [{"id": 1, "title": "Python Engineer", "location": {"name": "London"}, "first_published": day(1), "content": JD, "absolute_url": "https://x.io/1"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pipeline.write_json(root / "config/settings.json", SETTINGS)
+            pipeline.write_json(root / "config/companies.json", [{"name": "A", "system": "greenhouse", "id": "a"}])
+            secrets = {"SITE_EMAIL": EMAIL, "SITE_CODE": CODE, "SYNC_TOKEN": secret, "GITHUB_REPOSITORY": "me/app", "SYNC_REPO": ""}
+            with mock.patch.object(pipeline, "ROOT", root), mock.patch("builtins.print") as log, mock.patch.object(sources, "fetch_json", fake([("/a/", board)])), mock.patch.dict("os.environ", secrets):
+                self.assertEqual(pipeline.main(NOW), 0)
+            self.assertEqual(unseal((root / "site/data/jobs.bin").read_bytes(), EMAIL, CODE)["sync"], {"token": secret, "repo": "me/vethuku-data"})
+            self.assertNotIn(secret, str(log.call_args_list))
+            for path in root.rglob("*"):
+                if path.is_file():
+                    self.assertNotIn(secret.encode(), path.read_bytes())
+        with mock.patch.dict("os.environ", {"SYNC_TOKEN": "", "GITHUB_REPOSITORY": "me/app"}):
+            self.assertIsNone(pipeline.sync_setup())
 
     def test_job_board_dates_come_from_the_employer(self):
         listed = parse_date("2026-12-31T21:32:43+00:00")

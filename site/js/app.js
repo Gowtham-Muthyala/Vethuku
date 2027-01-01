@@ -1,6 +1,9 @@
 /* Part 4: start-up, page switching, dialogs. */
-import { $, DAY, ago, el, icon, logo, plural, setLogos, settings, toast } from "./core.js";
-import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, startTracker } from "./tracker.js";
+import { $, DAY, ago, el, icon, logo, plural, setLogos, setTheme, settings, toast } from "./core.js";
+import { appliedThisWeek, allItems, drawTracker, dueCount, exportBackup, exportCsv, exportHub, importData, loadTracker, reloadTracker, startTracker } from "./tracker.js";
+import { drawResumes, loadResumes, reloadResumes, startResumes } from "./resumes.js";
+import { addEarlier, loadShared, makeVault, onOutsideChange, saveShared } from "./store.js";
+import { startSync, syncLine, syncNow, syncState } from "./sync.js";
 import { signIn, signOut } from "./lock.js";
 import { closeJob, drawJobs, jobKeys, newCount, relink, showCompany, showJob, startJobs, visitSummary } from "./jobs.js";
 
@@ -8,10 +11,10 @@ let meta = { jobs: [], sources: [] };
 
 function go(page) {
   document.body.dataset.page = page; closeJob();
-  for (const name of ["jobs", "tracker"]) $("page-" + name).hidden = name !== page;
+  for (const name of ["jobs", "tracker", "resumes"]) $("page-" + name).hidden = name !== page;
   for (const node of document.querySelectorAll("[data-go]")) node.toggleAttribute("aria-current", node.dataset.go === page);
   if (location.hash.slice(1) !== page) history.replaceState(null, "", "#" + page);
-  if (page === "tracker") drawTracker(); else drawJobs();
+  if (page === "tracker") drawTracker(); else if (page === "resumes") drawResumes(); else drawJobs();
 }
 function drawGoal() {
   const goal = settings.read("goal", 20), done = appliedThisWeek();
@@ -34,19 +37,29 @@ function drawSources() {
 }
 function drawBackupNote() {
   const last = settings.read("backup", null);
-  $("backup-note").textContent = last ? `Last backup: ${ago(last)}. Clearing your browser data would erase the tracker.` : "Clearing your browser data would erase the tracker, so download a backup now and then.";
+  $("backup-note").textContent = `A backup is one file with everything in it. It isn’t locked, so keep it somewhere private. ${last ? `Last backup: ${ago(last)}.` : "You haven’t made one yet."}`;
 }
+/** Where the tracker and resumes are kept, in the side bar and in Settings. */
+function drawSync() {
+  const now = syncState(), trouble = now.state === "error" || now.state === "locked" || now.locked > 0;
+  $("sync-line").textContent = syncLine(); $("sync-line").className = trouble ? "due" : ""; $("sync-now").hidden = now.state === "off"; $("sync-setup").hidden = now.state !== "off"; $("earlier").hidden = !(now.state === "locked" || now.locked);
+  $("sync-note").textContent = now.state === "off" ? "Sync isn’t set up yet, so your tracker and resumes are only on this device." : now.text || `${syncLine()}. Sign in on any device and everything is there.`;
+  if (now.locked) $("sync-note").textContent += ` ${plural(now.locked, "record")} on this device ${now.locked === 1 ? "is" : "are"} locked with an earlier code.`;
+}
+async function reload() { await loadShared(); await Promise.all([reloadTracker(), reloadResumes()]); drawGoal(); if (document.body.dataset.page === "jobs") drawJobs(); }
 function drawAlertsNote() {
   $("alerts-note").textContent = { on: "On. Each new strong match is emailed once to your sign-in email. To pause, choose the button, then Run workflow with off.",
     paused: "Paused. To start again, choose the button, then Run workflow with on." }[meta.alerts] || "Not started yet. Add the ALERT_APP_PASSWORD secret on GitHub, and alerts start by themselves at the next check.";
   $("alerts-change").hidden = !["on", "paused"].includes(meta.alerts) || !$("alerts-change").href;
 }
+function drawThemes() { for (const node of document.querySelectorAll("[data-theme-choice]")) node.setAttribute("aria-pressed", String(node.dataset.themeChoice === settings.read("theme", "auto"))); }
 function wire() {
-  startTracker();
+  for (const node of document.querySelectorAll("[data-theme-choice]")) node.addEventListener("click", () => { setTheme(node.dataset.themeChoice); drawThemes(); });
+  startTracker(); startResumes();
   for (const node of document.querySelectorAll("[data-go]")) node.addEventListener("click", () => go(node.dataset.go));
   for (const node of document.querySelectorAll("[data-open]")) node.addEventListener("click", () => {
     for (const open of document.querySelectorAll("dialog[open]")) open.close();
-    if (node.dataset.open === "sources-dialog") drawSources(); else { drawBackupNote(); drawAlertsNote(); $("goal-input").value = settings.read("goal", 20); }
+    if (node.dataset.open === "sources-dialog") drawSources(); else { drawThemes(); drawSync(); drawBackupNote(); drawAlertsNote(); $("goal-input").value = settings.read("goal", 20); }
     $(node.dataset.open).showModal();
   });
   for (const dialog of document.querySelectorAll(".modal")) dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
@@ -59,21 +72,24 @@ function wire() {
       navigator.storage?.persist?.();
     } catch { $("import-note").textContent = "That file isn’t a Job Hunt Hub data.json or a backup from this page."; }
   });
-  $("export-backup").addEventListener("click", () => { exportBackup(); drawBackupNote(); }); $("export-csv").addEventListener("click", exportCsv); $("export-hub").addEventListener("click", exportHub);
-  $("goal-input").addEventListener("change", (event) => { const goal = Math.min(60, Math.max(1, Math.round(event.target.valueAsNumber) || 20)); event.target.value = goal; settings.write("goal", goal); drawGoal(); });
+  $("export-backup").addEventListener("click", async () => { await exportBackup(); drawBackupNote(); }); $("export-csv").addEventListener("click", exportCsv); $("export-hub").addEventListener("click", exportHub);
+  $("goal-input").addEventListener("change", (event) => { const goal = Math.min(60, Math.max(1, Math.round(event.target.valueAsNumber) || 20)); event.target.value = goal; settings.write("goal", goal); saveShared(); drawGoal(); });
+  $("sync-now").addEventListener("click", syncNow);
+  $("earlier").addEventListener("submit", async (event) => { event.preventDefault(); const send = event.target.querySelector("button"); send.disabled = true; addEarlier(await makeVault($("earlier-email").value, $("earlier-code").value)); event.target.reset(); send.disabled = false; await reload(); syncNow(); });
   addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || document.querySelector("dialog[open]") || event.target.matches("input, select, textarea") || document.body.dataset.page !== "jobs") return;
     jobKeys(event);
   });
-  addEventListener("hashchange", () => { if (["#jobs", "#tracker"].includes(location.hash)) go(location.hash.slice(1)); });
+  addEventListener("hashchange", () => { if (["#jobs", "#tracker", "#resumes"].includes(location.hash)) go(location.hash.slice(1)); });
 }
 async function start() {
   const data = await signIn(); // nothing below runs, and no tracker data is read, until this succeeds
   const failed = !data, wanted = location.hash.match(/^#job-([0-9a-f]{12})$/)?.[1]; if (data) meta = data; // the link in an alert email
   for (const node of document.querySelectorAll("[data-private]")) node.hidden = false;
-  wire(); await loadTracker(() => { relink(); drawGoal(); });
-  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go(location.hash === "#tracker" ? "tracker" : "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
+  await loadShared().catch(() => {}); wire(); await loadTracker(() => { relink(); drawGoal(); }); await loadResumes();
+  setLogos(meta.logos); startJobs(meta.jobs); drawGoal(); go({ "#tracker": "tracker", "#resumes": "resumes" }[location.hash] || "jobs"); if (wanted && !showJob(wanted)) toast("That job is no longer in the list. It may be closed, or already in your tracker.");
   if (failed) { $("headline").textContent = "The job list didn’t load"; $("checked").textContent = "Refresh the page, or look at the latest run in GitHub Actions."; return; }
+  onOutsideChange(reload); startSync(meta.sync, drawSync); setInterval(drawSync, 30_000);
   const fresh = newCount(), updated = new Date(meta.updated);
   $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Vethuku` : "Vethuku";
   $("checked").textContent = `Checked ${ago(updated)}`; $("source-alert").hidden = meta.sources.every((s) => s.ok);

@@ -1,7 +1,7 @@
 """Part 9: real posting dates for job board adverts.
 
 A board like Arbeitnow gives the time it copied an advert, which can be weeks after the employer posted it.
-Many of those employers publish the real date in their own public Personio or Greenhouse feed, so look there."""
+Many of those employers publish the real date in their own public Personio, Greenhouse or Ashby feed, so look there."""
 from __future__ import annotations
 
 import re
@@ -48,9 +48,14 @@ def greenhouse(name):
     return [{"title": job["title"], "places": [(job.get("location") or {}).get("name") or ""], "posted": job.get("first_published"), "link": job["absolute_url"]} for job in rows]
 
 
+def ashby(name):
+    rows = fetch_json(f"https://api.ashbyhq.com/posting-api/job-board/{name}", timeout=15, attempts=1)["jobs"]
+    return [{"title": job["title"], "places": [job.get("location") or ""], "posted": job.get("publishedAt"), "link": job["jobUrl"]} for job in rows]
+
+
 def employer_feed(company):
     """Every open job in the employer's own feed, or an empty list when there isn't one to read."""
-    for read in (personio, greenhouse):
+    for read in (personio, greenhouse, ashby):
         for name in feed_names(company):
             try:
                 if jobs := read(name):

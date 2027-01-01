@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#edf0f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1322" media="(prefers-color-scheme: dark)">
 <title>Vethuku</title>
@@ -17,6 +17,10 @@
 <body data-page="jobs">
 <svg hidden xmlns="http://www.w3.org/2000/svg">
   <symbol id="i-languages" viewBox="0 0 24 24"><path d="m5 8 6 6" /> <path d="m4 14 6-6 2-3" /> <path d="M2 5h12" /> <path d="M7 2h1" /> <path d="m22 22-5-10-5 10" /> <path d="M14 18h6" /></symbol>
+  <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.7.7l3.6 3.6A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" /></symbol>
+  <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" /> <rect x="6" y="14" width="12" height="8" rx="1" /></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384" /></symbol>
   <symbol id="i-log-out" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5" /> <path d="M21 12H9" /> <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /></symbol>
   <symbol id="i-briefcase-business" viewBox="0 0 24 24"><path d="M12 12h.01" /> <path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /> <path d="M22 13a18.15 18.15 0 0 1-20 0" /> <rect width="20" height="14" x="2" y="6" rx="2" /></symbol>
@@ -63,16 +67,18 @@
   <nav class="nav" aria-label="Pages">
     <button type="button" data-go="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase-business"/></svg><span>Jobs</span><b id="nav-jobs"></b></button>
     <button type="button" data-go="tracker"><svg class="i" aria-hidden="true"><use href="#i-columns-3"/></svg><span>Tracker</span><b id="nav-tracker"></b></button>
-    <button type="button" data-open="data-dialog" class="phone-only"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>More</span></button>
+    <button type="button" data-go="resumes"><svg class="i" aria-hidden="true"><use href="#i-file-text"/></svg><span>Resumes</span></button>
+    <button type="button" data-open="data-dialog" class="phone-only"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></button>
   </nav>
   <section class="goal" aria-label="Weekly goal">
     <p><strong id="goal-count"></strong> <span id="goal-text"></span></p>
     <div id="goal-blocks" class="blocks" aria-hidden="true"></div>
   </section>
   <div class="side-foot">
-    <button type="button" data-open="data-dialog"><svg class="i" aria-hidden="true"><use href="#i-database"/></svg><span>My data</span></button>
+    <button type="button" data-open="data-dialog"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></button>
     <button type="button" data-open="sources-dialog"><svg class="i" aria-hidden="true"><use href="#i-globe"/></svg><span>Sources</span><i id="source-alert" hidden></i></button>
     <button type="button" data-signout><svg class="i" aria-hidden="true"><use href="#i-log-out"/></svg><span>Sign out</span></button>
+    <p id="sync-line"></p>
     <p id="checked"></p>
   </div>
 </aside>
@@ -116,18 +122,40 @@
     </div>
     <div id="tracker-body" class="tracker-body"></div>
   </section>
+
+  <section id="page-resumes" class="page" aria-labelledby="resumes-title" hidden>
+    <header class="head">
+      <div><h1 id="resumes-title">Resumes</h1><p id="resume-summary"></p></div>
+      <div id="resume-tools" class="row-btns"></div>
+    </header>
+    <div class="tools"><label class="find"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="resume-search" type="search" placeholder="Search resumes" aria-label="Search resumes by name, company or role"></label></div>
+    <div id="resume-note" class="ask" role="status" hidden></div>
+    <div class="split">
+      <section id="resume-list" class="panel list" aria-label="Resume list"></section>
+      <article id="resume-detail" class="panel detail" aria-label="Resume" tabindex="-1"></article>
+    </div>
+  </section>
 </main>
+
+<dialog id="brief-dialog" class="brief" aria-label="Advert and resume"></dialog>
 
 <dialog id="item-dialog" class="drawer" aria-label="Application"></dialog>
 
 <dialog id="data-dialog" class="modal" aria-labelledby="data-title">
-  <header><h2 id="data-title">My data</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></form></header>
-  <p>Your tracker stays in this browser. It is never uploaded.</p>
+  <header><h2 id="data-title">Settings</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></form></header>
+  <h3>Theme</h3>
+  <div id="themes" class="segment" role="group" aria-label="Theme"><button type="button" data-theme-choice="auto">Same as device</button><button type="button" data-theme-choice="light">Light</button><button type="button" data-theme-choice="dark">Dark</button></div>
   <h3>Bring in your Job Hunt Hub</h3>
   <p>Choose <strong>App/JobHubData/data.json</strong>. Every job, status, date and note comes across. You can also restore a backup made here.</p>
   <p><label class="btn"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg>Choose file<input id="import" type="file" accept=".json,application/json"></label></p>
   <p id="import-note" role="status"></p>
-  <h3>Keep a copy</h3>
+  <h3>Your data on every device</h3>
+  <p id="sync-note" role="status"></p>
+  <p><button id="sync-now" type="button" class="btn" hidden><svg class="i" aria-hidden="true"><use href="#i-refresh-cw"/></svg>Sync now</button></p>
+  <form id="earlier" class="fields" hidden><label>Earlier email<input id="earlier-email" type="email" autocomplete="off" required></label><label>Earlier code<input id="earlier-code" type="password" autocomplete="off" required></label><button class="btn">Unlock</button></form>
+  <div id="sync-setup" hidden><ol><li>On GitHub, create a new <strong>private</strong> repository called <strong>vethuku-data</strong>.</li><li>Create a fine-grained access key for only that repository, with <strong>Contents: Read and write</strong>.</li><li>In your Vethuku repository, save the key as the secret <strong>SYNC_TOKEN</strong>, then choose Check now and run the workflow.</li></ol></div>
+  <p class="soft">Everything is encrypted with your sign-in code, on your devices and on GitHub. If you forget the code, nobody can open it.</p>
+  <h3>Backup</h3>
   <p id="backup-note"></p>
   <p class="row-btns"><button id="export-backup" type="button" class="btn"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Backup</button><button id="export-csv" type="button" class="btn"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Spreadsheet (CSV)</button><button id="export-hub" type="button" class="btn"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>To-apply jobs for the Hub</button></p>
   <h3>Email alerts</h3>

@@ -40,17 +40,22 @@ GitHub Pages can't check a password, so the job data is encrypted before it is p
 - **Why the code must be long:** anyone can download the encrypted file and try codes on their own computer, with no limit on attempts. A 6-digit code would fall quickly. Weak codes stop the run.
 - **To change the email or code:** edit the secret, then run the workflow. Every device has to sign in again. Someone who kept an old copy of the file could still open that copy with the old code.
 - **If you forget the code:** set a new one. Your tracker is not affected.
-- **What sign-in does not hide:** the repository itself, including this guide and the list of companies it checks. Your tracker is not in it.
-- **On a shared computer:** the tracker is kept in the browser without encryption. Someone with access to your computer account could find it with developer tools.
+- **What sign-in does not hide:** the repository itself, including this guide and the list of companies it checks. Your tracker and resumes are not in it.
+- **On a shared computer:** choose **Sign out** when you finish. What stays in that browser is encrypted and can't be read without your code. While you are signed in, someone using your computer account could open the site.
 
 ## Use it
 
 - **Jobs**: read an advert, then **Apply now**, **Save** or **Skip**. The next advert opens by itself. Keys: `J` and `K` move, `S` saves, `X` skips, `A` opens the application page.
 - **Tracker**: drag jobs between To apply, Applied, Interviewing, Offer and Rejected, or open one to set the next step, dates, contact and notes. The full advert is saved with it, so you still have it after the company takes it down. Marking a job as Applied sets a reminder for one week later.
 - **Needs action**: jobs whose next step is due today or overdue.
-- **My data > Choose file**: pick `App/JobHubData/data.json` to bring in your Job Hunt Hub. Choosing it again later only adds what changed.
-- **My data > Backup**: the tracker lives in one browser on one device. Download a backup regularly, and use the same file to move to another device.
-- **Dates on job board adverts**: a board only says when it listed an advert. The collector looks for the employer's own date in its public Personio or Greenhouse feed. If it finds none, the advert says "Listed on" and "May be older".
+- **Settings > Choose file**: pick `App/JobHubData/data.json` to bring in your Job Hunt Hub. Choosing it again later only adds what changed.
+- **Resumes**: attach the `.tex` file you sent to each job. Only the LaTeX is stored, compressed to about 5 KB, and the same resume sent to many jobs is stored once. Pages are drawn in the browser when you open one. Keep the resumes you start from under **Base resumes**; older versions are kept.
+- **Match files to jobs**: choose many `.tex` files at once. A file is attached when its name contains a job reference, or the name of a company with one tracked job.
+- **Timeline**: shows how many days a job stayed in each stage, every interview round with its date and result, and which round you are waiting for. Change any date if you moved a job late.
+- **Ready for a call**: opens the advert, your notes and the resume you sent side by side.
+- **Settings > Backup**: one file with your tracker and resumes. Keep one now and then, in case you ever forget your code. The file isn't encrypted, so store it somewhere private.
+- **Fit score**: mostly how many of the tools an advert requires are ones you have. Nice-to-haves count about a third as much. 80 or more is Strong, 60 or more is Good. It can't read between the lines, so check close calls yourself.
+- **Dates on job board adverts**: a board only says when it listed an advert. The collector looks for the employer's own date in its public Personio, Greenhouse or Ashby feed. If it finds none, the advert says "Listed on" and "May be older".
 - **Translate to English**: appears on adverts written in another language. Chrome and Edge on a computer translate on your device. Other browsers offer Google Translate.
 - **Copy advert**: copies the title, link and full text, ready to paste into Claude for a fit check and a tailored CV.
 
@@ -64,9 +69,25 @@ There is one thing to set up. GitHub can't send your email by itself, so the mes
 2. Under **Settings > Secrets and variables > Actions**, add it as the secret `ALERT_APP_PASSWORD`.
 3. Only if the app password belongs to a different account than `SITE_EMAIL`, add that Gmail address as `ALERT_FROM`.
 
-The next check sends an email to say that alerts have started. To pause them, open **My data > Email alerts > Pause or resume** on the site.
+The next check sends an email to say that alerts have started. To pause them, open **Settings > Email alerts > Pause or resume** on the site.
 
 An app password opens the whole mailbox it belongs to, so a spare Gmail account is the safer sender. Google cancels app passwords when that account's main password changes. If an email can't be sent, the run is marked as failed after the site is published, and the next check tries again.
+
+## The same tracker and resumes on every device
+
+Your tracker and resumes are encrypted with your email and code before they are stored, and an encrypted copy is kept in a second, **private** repository. Sign in on any device and everything is there.
+
+1. Create a new **private** repository called `vethuku-data`. Leave it empty.
+2. Open `github.com/settings/personal-access-tokens/new` and create a fine-grained access key. Under **Repository access** choose **Only select repositories** and pick `vethuku-data`. Under **Permissions** give it **Contents: Read and write**.
+3. In this repository, open **Settings > Secrets and variables > Actions** and save the key as `SYNC_TOKEN`.
+4. Run the workflow once, then refresh the site. The side bar says when it last synced.
+
+- **How the key reaches your devices:** the workflow puts it inside the encrypted job file, so only someone with your email and code can use it. It opens that one repository and nothing else.
+- **When two devices change the same job:** the latest change wins. Changes made offline are sent when you are back online.
+- **If you change your email or code:** sign in with the new one on a device you were already using. It locks everything again with the new code.
+- **If you forget the code:** the encrypted data can't be opened by anyone. Keep the code in a password manager, and download a backup now and then.
+- **When the key expires:** create a new one, replace the secret and run the workflow. Nothing is lost in the meantime.
+- Another name for the repository goes in a secret called `SYNC_REPO`, as `owner/name`.
 
 ## Check the Workday employers from your Mac
 
@@ -85,7 +106,8 @@ It asks for the same email and code as the site and keeps them in the Mac keycha
 | Companies | `config/companies.json` |
 | How many days back, or how many jobs | `config/settings.json` (180 days for company sites, 30 for job boards) |
 | Career sites to check yourself | `config/by_hand.json` |
-| Job titles, fit score, visa and language checks | `collector/scoring.py` |
+| Job titles, visa and language checks | `collector/scoring.py` |
+| Fit score, when you learn a new tool | The `SKILLS` list in `collector/scoring.py` |
 | Countries and cities | `collector/places.py` |
 | Logos (company name and website) | `config/logos.json` |
 | Check times | `.github/workflows/update.yml` |

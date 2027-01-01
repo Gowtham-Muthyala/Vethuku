@@ -163,5 +163,6 @@
   {"name": "Adzuna", "system": "adzuna"},
   {"name": "Starling Bank", "system": "workable", "id": "starling-bank"},
   {"name": "SmartNews", "system": "workable", "id": "smartnews"},
-  {"name": "Hugging Face", "system": "workable", "id": "huggingface"}
+  {"name": "Hugging Face", "system": "workable", "id": "huggingface"},
+  {"name": "Stratos", "system": "ashby", "id": "stratos"}
 ]
