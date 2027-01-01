@@ -1,4 +1,4 @@
-name: Email alerts
+name: Pause or resume email alerts
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       alerts:
         description: Email me new strong matches
         type: choice
-        options: ["on", "off"]
+        options: ["off", "on"]
 
 permissions:
   contents: write # saves state/alerts.json

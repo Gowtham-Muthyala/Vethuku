@@ -46,21 +46,23 @@ GitHub Pages can't check a password, so the job data is encrypted before it is p
 - **Needs action**: jobs whose next step is due today or overdue.
 - **My data > Choose file**: pick `App/JobHubData/data.json` to bring in your Job Hunt Hub. Choosing it again later only adds what changed.
 - **My data > Backup**: the tracker lives in one browser on one device. Download a backup regularly, and use the same file to move to another device.
+- **Dates on job board adverts**: a board only says when it listed an advert. The collector looks for the employer's own date in its public Personio or Greenhouse feed. If it finds none, the advert says "Listed on" and "May be older".
 - **Translate to English**: appears on adverts written in another language. Chrome and Edge on a computer translate on your device. Other browsers offer Google Translate.
 - **Copy advert**: copies the title, link and full text, ready to paste into Claude for a fit check and a tailored CV.
 
 ## Get an email for strong matches
 
-When alerts are on, each new strong match is emailed once, by the first check that finds it. Checks with nothing new send nothing. A job counts when it was posted in the last two days, is a strong fit, doesn't rule out sponsorship and doesn't need another language.
+Each new strong match is emailed once to `SITE_EMAIL`, by the first check that finds it. Checks with nothing new send nothing. A job counts when it was posted in the last two days, is a strong fit, doesn't rule out sponsorship and doesn't need another language.
 
-1. The emails are sent through Gmail, which needs an app password. Turn on 2-Step Verification for the Gmail account, then create one at `myaccount.google.com/apppasswords`.
+There is one thing to set up. GitHub can't send your email by itself, so the message goes out through a Gmail account:
+
+1. Turn on 2-Step Verification for that Gmail account, then create an app password at `myaccount.google.com/apppasswords`.
 2. Under **Settings > Secrets and variables > Actions**, add it as the secret `ALERT_APP_PASSWORD`.
-3. Alerts are sent to `SITE_EMAIL`, from the same address. If that isn't a Gmail address, or you would rather send from a spare Gmail account, add the sending address as `ALERT_FROM`.
-4. On the site, open **My data > Email alerts > Turn on or off**. On GitHub, choose **Run workflow**, pick **on** and run it. A test email arrives within a minute or two. Use the same page to turn alerts off.
+3. Only if the app password belongs to a different account than `SITE_EMAIL`, add that Gmail address as `ALERT_FROM`.
 
-An app password opens the whole mailbox it belongs to, so a spare Gmail account is the safer sender. Google cancels app passwords when that account's main password changes.
+The next check sends an email to say that alerts have started. To pause them, open **My data > Email alerts > Pause or resume** on the site.
 
-If an email can't be sent, the run is marked as failed after the site is published, and the next check tries again.
+An app password opens the whole mailbox it belongs to, so a spare Gmail account is the safer sender. Google cancels app passwords when that account's main password changes. If an email can't be sent, the run is marked as failed after the site is published, and the next check tries again.
 
 ## Check the Workday employers from your Mac
 

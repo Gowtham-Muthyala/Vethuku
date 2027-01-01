@@ -7,12 +7,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from collector import alerts, net, pipeline, sources
+from collector import alerts, dates, net, pipeline, sources
 from collector.clean import clean_html, to_text
 from collector.lock import LockError, credentials, seal, unseal
 from collector.logos import _own_domain, advert_domains, collect_logos, image_type
 from collector.net import FetchError
 from collector.places import countries_in
+from collector.sources import parse_date
 from collector.scoring import assess, local_language, title_matches, visa_status
 
 NOW = datetime(2026, 12, 31, 12, tzinfo=timezone.utc)
@@ -289,8 +290,7 @@ class Pipeline(unittest.TestCase):
         pick = lambda switch, sent: [j["id"] for j in alerts.worth_sending(data, seen, switch, sent)]
         self.assertEqual(pick(on, {}), ["id7", "id1"])
         self.assertEqual(pick(on, {"until": at(1)}), [])  # already emailed
-        self.assertEqual(pick({"on": False, "since": at(-1)}, {}), [])
-        self.assertEqual(pick({}, {}), [])
+        self.assertEqual(pick({}, {"until": at(0)}), ["id7", "id1"])
         subject, text, html = alerts.write_email([job(1, title="Dev <b>\nBcc: x")], "https://me.io/app/")
         self.assertNotIn("\n", subject)
         self.assertIn("Dev &lt;b&gt;", html)
@@ -316,10 +316,44 @@ class Pipeline(unittest.TestCase):
             self.assertEqual([pipeline.main(NOW, ["--email-matches"]) for _ in range(2)], [0, 0])
             self.assertEqual(server.send_message.call_count, 1)
             self.assertEqual(pipeline.main(NOW, ["--alerts", "off"]), 0)
-            self.assertEqual(server.send_message.call_count, 1)
+            (root / "state/alerts_sent.json").unlink()
+            self.assertEqual(pipeline.main(NOW, ["--email-matches"]), 0)
+            self.assertEqual(server.send_message.call_count, 1)  # paused
+            (root / "state/alerts.json").unlink()
+            with mock.patch.dict("os.environ", {"ALERT_APP_PASSWORD": ""}):
+                self.assertEqual(pipeline.main(NOW, ["--email-matches"]), 0)  # not set up: no email and no failed run
+            self.assertEqual([pipeline.main(NOW, ["--email-matches"]) for _ in range(2)], [0, 0])
+            self.assertEqual(server.send_message.call_count, 2)  # starts by itself, and says so once
+            self.assertEqual(server.send_message.call_args.args[0]["To"], EMAIL)
             shown = str(log.call_args_list)
             for private in ("Python Engineer", "Acme", EMAIL, "secret detail"):
                 self.assertNotIn(private, shown)
+
+    def test_job_board_dates_come_from_the_employer(self):
+        listed = parse_date("2026-12-31T21:32:43+00:00")
+        advert = lambda company, title, place="Amsterdam": {"company": company, "title": title, "places": [place], "posted": listed, "apply": "https://board/1"}
+        xml = b"<workzag-jobs><position><id>7</id><office>Amsterdam</office><name>Medior Software Engineer (m/f/d)</name><createdAt>2026-12-11T15:34:02+00:00</createdAt></position></workzag-jobs>"
+        pages = {"https://spectral.jobs.personio.de/robots.txt": b"", "https://spectral.jobs.personio.de/xml": xml,
+                 "https://closed.jobs.personio.de/robots.txt": b"User-agent: *\nDisallow: /", "https://closed.jobs.personio.de/xml": xml}
+        board = {"jobs": [{"title": "Data Engineer", "location": {"name": place}, "first_published": when, "absolute_url": "https://g/1"}
+                          for place, when in (("London, UK", "2026-10-22T10:00:00Z"), ("Berlin", "2026-11-01T10:00:00Z"), ("Berlin", "2026-12-01T10:00:00Z"))]}
+        def get_bytes(url, timeout=0):
+            if url not in pages:
+                raise FetchError("404")
+            return pages[url]
+        def get_json(url, **_):
+            if "/mozilla/" not in url:
+                raise FetchError("404")
+            return board
+        with mock.patch.object(dates, "fetch_bytes", get_bytes), mock.patch.object(dates, "fetch_json", get_json):
+            found = dates.add_real_dates([advert("Spectral B.V.", "Medior Software Engineer"), advert("Mozilla", "Data Engineer", "London"), advert("Mozilla", "Data Engineer", "Berlin"),
+                                          advert("Closed", "Medior Software Engineer"), advert("Spectral", "Another Job")], parse_date)
+        self.assertEqual([str(a["posted"])[:10] for a in found], ["2026-12-11", "2026-10-22", "2026-12-31", "2026-12-31", "2026-12-31"])
+        self.assertEqual(found[0]["apply"], "https://spectral.jobs.personio.de/job/7")
+        raw = {"ref": "1", "places": ["Amsterdam"], "html": JD, "url": "https://x.io/1", **found[0], "title": "Python Engineer"}
+        feed = {"name": "Arbeitnow", "system": "arbeitnow"}
+        self.assertFalse(pipeline.build_job(raw, feed, {}, NOW)["listed"])
+        self.assertTrue(pipeline.build_job({**raw, "employer_date": False}, feed, {}, NOW)["listed"])
 
     def test_agency_adverts_are_left_out_of_open_feeds(self):
         raw = {"ref": "1", "company": "Hays Recruitment", "title": "Python Developer", "places": ["Berlin"], "posted": NOW, "html": JD, "url": "https://x.io/1"}

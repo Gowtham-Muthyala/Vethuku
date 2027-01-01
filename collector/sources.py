@@ -12,6 +12,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+from .dates import add_real_dates
 from .net import FetchError, fetch_json
 from .places import countries_in, is_vague
 from .scoring import title_matches
@@ -225,17 +226,19 @@ def workable(company, options):
 
 # ---- 5g. Arbeitnow (open feed, mostly Germany) ------------------------------
 def arbeitnow(company, options):
+    found = []
     for page_number in range(1, 13):
         rows = fetch_json("https://www.arbeitnow.com/api/job-board-api", params={"page": page_number}).get("data") or []
         for job in rows:
             posted, places = parse_date(job.get("created_at")), [job.get("location") or ""]
             if title_matches(job["title"]) and countries_in(*places) and recent(posted, options):
-                yield {"ref": job["slug"], "company": job["company_name"], "title": job["title"], "places": places,
+                found.append({"ref": job["slug"], "company": job["company_name"], "title": job["title"], "places": places,
                        "posted": posted, "html": job.get("description"), "url": job["url"], "apply": job["url"],
-                       "workplace": "Remote" if job.get("remote") else ""}
+                       "workplace": "Remote" if job.get("remote") else ""})
         oldest = parse_date(rows[-1].get("created_at")) if rows else None
         if not rows or (oldest and oldest < options["cutoff"]):
             break
+    return add_real_dates(found, parse_date)
 
 
 # ---- 5h. Optional feeds that need a free key ---------------------------------

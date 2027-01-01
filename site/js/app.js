@@ -37,7 +37,9 @@ function drawBackupNote() {
   $("backup-note").textContent = last ? `Last backup: ${ago(last)}. Clearing your browser data would erase the tracker.` : "Clearing your browser data would erase the tracker, so download a backup now and then.";
 }
 function drawAlertsNote() {
-  $("alerts-note").textContent = `${meta.alerts ? "On" : "Off"} at the last check. When on, each new strong match is emailed to you once. Choose the button, then Run workflow, and pick on or off.`;
+  $("alerts-note").textContent = { on: "On. Each new strong match is emailed once to your sign-in email. To pause, choose the button, then Run workflow with off.",
+    paused: "Paused. To start again, choose the button, then Run workflow with on." }[meta.alerts] || "Not started yet. Add the ALERT_APP_PASSWORD secret on GitHub, and alerts start by themselves at the next check.";
+  $("alerts-change").hidden = !["on", "paused"].includes(meta.alerts) || !$("alerts-change").href;
 }
 function wire() {
   startTracker();
@@ -76,7 +78,7 @@ async function start() {
   $("headline").textContent = visitSummary(); document.title = fresh ? `(${fresh}) Job finder` : "Job finder";
   $("checked").textContent = `Checked ${ago(updated)}`; $("source-alert").hidden = meta.sources.every((s) => s.ok);
   if (Date.now() - updated > DAY) toast("Jobs haven’t been checked for over a day. Look at GitHub Actions.");
-  if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; $("alerts-change").href = `https://github.com/${meta.repository}/actions/workflows/alerts.yml`; $("alerts-change").hidden = false; }
+  if (/^[\w.-]+\/[\w.-]+$/.test(meta.repository || "")) { $("run").href = `https://github.com/${meta.repository}/actions/workflows/update.yml`; $("run").hidden = false; $("alerts-change").href = `https://github.com/${meta.repository}/actions/workflows/alerts.yml`; }
   settings.write("lastVisit", meta.updated);
   if (allItems().length) navigator.storage?.persist?.();
 }

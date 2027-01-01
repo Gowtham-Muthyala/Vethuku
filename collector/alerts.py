@@ -22,10 +22,8 @@ class AlertError(Exception):
 
 
 def worth_sending(data, seen, switch, sent):
-    """Strong matches first seen after alerts were turned on and after the last email."""
-    if not switch.get("on"):
-        return []
-    after = max(parse_date(switch["since"]), parse_date(sent["until"]) if sent.get("until") else parse_date(switch["since"]))
+    """Strong matches first seen after alerts started and after the last email."""
+    after = max(parse_date(time) for time in (switch.get("since"), sent.get("until")) if time)
     now, found = parse_date(data["updated"]), []
     for job in data["jobs"]:
         if job["fit"] != "strong" or job["visa"] == "no" or job.get("language"):
@@ -39,11 +37,11 @@ def worth_sending(data, seen, switch, sent):
 def posted_text(job):
     if not job["posted"]:
         return "Posting date not given"
-    when = parse_date(job["posted"])
+    when, word = parse_date(job["posted"]), "Listed on a job board" if job.get("listed") else "Posted"
     if (when.hour, when.minute) in {(0, 0), (12, 0)}:  # the source only gave a date
-        return f"Posted {when:%A} {when.day} {when:%B}"
+        return f"{word} {when:%A} {when.day} {when:%B}"
     when = when.astimezone(ZoneInfo("Europe/London"))
-    return f"Posted {when:%A} {when.day} {when:%B}, {when:%H:%M} UK time"
+    return f"{word} {when:%A} {when.day} {when:%B}, {when:%H:%M} UK time" + (". The employer may have posted it earlier" if job.get("listed") else "")
 
 
 def write_email(jobs, site):
@@ -85,10 +83,15 @@ def send(subject, text, html=None):
         raise AlertError(f"The email could not be sent ({type(error).__name__})") from None
 
 
+def welcome():
+    """Sent once, when alerts start. It proves the set-up works."""
+    send("Job finder alerts are on", "From now on, you get an email when a check finds a new strong match.\n\n"
+         "Each job is emailed once. Checks that find nothing new send nothing.")
+
+
 def switch_to(on, now=None):
-    """Turning alerts on sends a test email first, so a wrong setting shows up at once."""
+    """For pausing alerts. Turning them back on sends an email first, so a wrong setting shows up at once."""
     now = now or datetime.now(timezone.utc)
     if on:
-        send("Job finder alerts are on", "This is a test. From now on, you get an email when a check finds a new strong match.\n\n"
-             "Each job is emailed once. Checks that find nothing new send nothing.")
+        welcome()
     return {"on": on, "since": now.isoformat(timespec="seconds")}

@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .alerts import AlertError, send, switch_to, worth_sending, write_email
+from .alerts import AlertError, send, switch_to, welcome, worth_sending, write_email
 from .clean import clean_html, to_text
 from .lock import LockError, credentials, seal, unseal
 from .logos import advert_domains, collect_logos
@@ -76,6 +76,7 @@ def build_job(raw, company, seen, now):
     return {
         "id": key, "ref": raw["ref"], "title": re.sub(r"\s+", " ", raw["title"]).strip(), "company": name,
         "location": "; ".join(dict.fromkeys(here))[:200], "countries": codes,
+        "listed": company["system"] in OPEN_FEEDS and not raw.get("employer_date"),  # the date is when the board listed it, not when it was posted
         "posted": min(posted, now).isoformat(timespec="seconds") if posted else None, "firstSeen": first_seen,
         "url": link, "apply": web_link(raw.get("apply")) or link, "salary": (raw.get("salary") or "")[:120],
         "workplace": (raw.get("workplace") or "").replace("OnSite", "On-site").replace("onsite", "On-site").replace("_", " ").capitalize()
@@ -156,7 +157,7 @@ def check_all(companies, settings, seen, now):
 
 
 def still_wanted(job, settings, now):
-    days = settings["job_board_age_days" if job["source"] in OPEN_FEEDS else "company_age_days"]
+    days = settings["job_board_age_days" if job.get("listed", job["source"] in OPEN_FEEDS) else "company_age_days"]
     return parse_date(freshness(job)) >= now - timedelta(days=days)
 
 
@@ -207,7 +208,19 @@ def from_mac(companies, path, email, code, seen, now):
 def email_matches(email, code):
     """Runs after the site is published. A failed email is tried again at the next check."""
     data = unseal((ROOT / "site/data/jobs.bin").read_bytes(), email, code)
-    jobs = worth_sending(data, read_json(ROOT / "state/seen.json", {}), read_json(ROOT / "state/alerts.json", {}), read_json(ROOT / "state/alerts_sent.json", {}))
+    switch, sent = read_json(ROOT / "state/alerts.json", {}), read_json(ROOT / "state/alerts_sent.json", {})
+    if not switch.get("on", True):
+        print("Email alerts are paused.")
+        return 0
+    if not os.environ.get("ALERT_APP_PASSWORD"):
+        print("To get email alerts, add the ALERT_APP_PASSWORD secret. The README explains how.")
+        return 0
+    if not switch and not sent:  # first run with the secret in place: jobs already on the site are not news
+        welcome()
+        write_json(ROOT / "state/alerts_sent.json", {"until": data["updated"]})
+        print("Email alerts have started.")
+        return 0
+    jobs = worth_sending(data, read_json(ROOT / "state/seen.json", {}), switch, sent)
     if not jobs:
         print("Nothing to email.")
         return 0
@@ -222,7 +235,7 @@ def main(now=None, arguments=()):
     parser.add_argument("--for-site", action="store_true", help="check only Workday employers and write state/extra.bin (used by the Mac check)")
     parser.add_argument("--check-code", action="store_true", help="check that SITE_EMAIL and SITE_CODE open the published site")
     parser.add_argument("--email-matches", action="store_true", help="email new strong matches, when alerts are on")
-    parser.add_argument("--alerts", choices=["on", "off"], help="turn email alerts on (sends a test email) or off")
+    parser.add_argument("--alerts", choices=["on", "off"], help="pause email alerts (off) or start them again (on)")
     choice = parser.parse_args(list(arguments))
     now = now or datetime.now(timezone.utc)
     try:
@@ -286,7 +299,7 @@ def main(now=None, arguments=()):
     logos = collect_logos(read_json(ROOT / "config/logos.json", {}), ROOT / "site/logos", websites, ROOT / ".cache/websites.json")
     shown = [{k: v for k, v in job.items() if k != "websites"} for job in jobs]
     data = {"updated": now.isoformat(timespec="seconds"), "repository": os.environ.get("GITHUB_REPOSITORY", ""), "logos": logos,
-            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": bool(read_json(ROOT / "state/alerts.json", {}).get("on")), "jobs": shown}
+            "sources": sorted(health, key=lambda s: s["name"].lower()), "byHand": read_json(ROOT / "config/by_hand.json", []), "alerts": "paused" if not read_json(ROOT / "state/alerts.json", {}).get("on", True) else "on" if os.environ.get("ALERTS_READY") == "true" else "needs secret", "jobs": shown}
     write_locked(output, data, email, code, data["repository"])
     print(f"\n{len(jobs)} jobs from {sum(status['ok'] for status in health)} of {len(health)} sources")
     return 0

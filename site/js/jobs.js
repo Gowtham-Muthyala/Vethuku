@@ -10,6 +10,8 @@ const state = { jobs: [], country: remembered.country || "all", open: null, aski
 
 // ---- 3a. Filtering ------------------------------------------------------------
 const when = (job) => new Date(job.posted || job.firstSeen);
+/** A job board only knows when it copied the advert, unless the collector found the employer's own date. */
+const listed = (job) => job.listed ?? isBoard(job.source);
 const isNew = (job) => !state.lastVisit || job.firstSeen > state.lastVisit;
 const isSkipped = (job) => [job, ...(job.copies || [])].some((advert) => state.skipped[advert.id]);
 /** Separate openings that share a title at one company, this one included. */
@@ -65,7 +67,7 @@ export function drawJobs() {
   settings.write("filters", { country: state.country, english: $("english").checked, ...Object.fromEntries(SELECTS.map((id) => [id, $(id).value])) });
 }
 const tags = (job) => el("span", { class: "tags" }, el("span", { class: "tag " + job.fit }, FIT[job.fit]), job.visa === "yes" && el("span", { class: "tag yes" }, "Sponsorship"),
-  job.visa === "no" && el("span", { class: "tag no" }, "No sponsorship"), job.language && el("span", { class: "tag no" }, `Needs ${job.language}`), job.link.similar && el("span", { class: "tag" }, "Similar in tracker"), job.group && el("span", { class: "tag" }, `Opening ${openings(job).indexOf(job) + 1} of ${openings(job).length}`), el("span", { class: "from" }, icon("globe"), sourceShort(job.source)));
+  job.visa === "no" && el("span", { class: "tag no" }, "No sponsorship"), job.language && el("span", { class: "tag no" }, `Needs ${job.language}`), listed(job) && el("span", { class: "tag" }, "May be older"), job.link.similar && el("span", { class: "tag" }, "Similar in tracker"), job.group && el("span", { class: "tag" }, `Opening ${openings(job).indexOf(job) + 1} of ${openings(job).length}`), el("span", { class: "from" }, icon("globe"), sourceShort(job.source)));
 function nothing() {
   if (!state.jobs.length) return emptyBox("No jobs collected yet", "The first automatic check fills this page. Choose Check now to start one, then refresh in a few minutes.");
   if ($("skipped").checked) return emptyBox("Nothing skipped here", "Jobs you skip wait here in case you change your mind.");
@@ -128,7 +130,7 @@ function drawDetail() {
   box.replaceChildren(...[
     el("button", { type: "button", class: "btn back", onclick: closeJob }, icon("chevron-left"), "All jobs"),
     el("header", { class: "job-head" }, logo(job.company, "large"), el("div", {}, el("h2", {}, job.title), el("p", {}, job.company)), scoreRing(job.score, job.fit)),
-    el("ul", { class: "facts" }, el("li", {}, icon("map-pin"), job.location), el("li", {}, icon("clock"), job.posted ? `Posted ${ago(when(job))}` : `Found ${ago(when(job))}`),
+    el("ul", { class: "facts" }, el("li", {}, icon("map-pin"), job.location), el("li", {}, icon("clock"), job.posted ? `${listed(job) ? `Listed on ${sourceName(job.source)}` : "Posted"} ${ago(when(job))}` : `Found ${ago(when(job))}`),
       job.workplace && el("li", {}, icon("briefcase-business"), job.workplace), job.salary && el("li", {}, icon("banknote"), job.salary),
       el("li", {}, icon("globe"), el("a", { href: job.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(job.source)))),
     el("div", { class: "actions" }, el("a", { class: "btn primary big", id: "apply", href: job.apply, target: "_blank", rel: "noopener noreferrer", onclick: () => apply(job) }, "Apply now", icon("external-link")),
@@ -140,6 +142,7 @@ function drawDetail() {
     el("section", { class: "why" }, el("h3", {}, `Why it’s a ${FIT[job.fit].toLowerCase()}`),
       job.good.length > 0 && el("ul", { class: "ticks" }, job.good.map((text) => el("li", {}, icon("check"), text))), job.watch.length > 0 && el("ul", { class: "ticks watch" }, job.watch.map((text) => el("li", {}, icon("x"), text))),
       el("p", {}, { yes: "The advert mentions sponsorship.", no: "The advert says there is no sponsorship.", unknown: "The advert doesn’t mention sponsorship, so ask on the first call." }[job.visa], ` Start from your ${job.cv} CV.`)),
+    listed(job) && el("p", { class: "ask" }, "The employer may have posted this earlier. The job board only says when it listed the advert."),
     job.partial && el("p", { class: "ask" }, "This source only shares a short extract. Open the original for the full advert."),
     ...readable(advert(job.jd), job.title, drawDetail),
     job.ref.length < 60 && el("p", { class: "soft foot" }, `Reference ${job.ref}`)].filter(Boolean));

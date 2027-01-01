@@ -49,6 +49,7 @@ jobs:
           PREVIOUS_DATA_URL: ${{ steps.pages.outputs.base_url }}/data/jobs.bin
           SITE_EMAIL: ${{ secrets.SITE_EMAIL }}
           SITE_CODE: ${{ secrets.SITE_CODE }}
+          ALERTS_READY: ${{ secrets.ALERT_APP_PASSWORD != '' }} # only whether it exists
           REED_API_KEY: ${{ secrets.REED_API_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
@@ -71,7 +72,7 @@ jobs:
       - name: Publish
         id: deploy
         uses: actions/deploy-pages@v4
-      - name: Email new strong matches # only when alerts are on. If this fails, the site is already published
+      - name: Email new strong matches # to SITE_EMAIL. If this fails, the site is already published
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           SITE_EMAIL: ${{ secrets.SITE_EMAIL }}
