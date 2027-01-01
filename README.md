@@ -92,7 +92,7 @@ Your tracker and resumes are encrypted with your email and code before they are 
 
 ## Check the Workday employers from your Mac
 
-Citi, Barclays, Morgan Stanley, Deutsche Bank, LSEG, Lloyds and 14 other entries use Workday, which turns GitHub's shared servers away. Your Mac can check them instead, slowly, at 08:10 and 18:10. It sends an encrypted file to this repository and the site updates itself. If the Mac is asleep at those times, the check runs when it wakes.
+Citi, Barclays, Morgan Stanley, Deutsche Bank, LSEG, Lloyds, G-Research and 14 other entries use Workday, which turns GitHub's shared servers away. Your Mac can check them instead, slowly, at 08:10 and 18:10. It sends an encrypted file to this repository and the site updates itself. If the Mac is asleep at those times, the check runs when it wakes.
 
 ```bash
 bash mac/install.sh

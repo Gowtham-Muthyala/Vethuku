@@ -43,12 +43,18 @@ class _Pace:
                 self.held_at = time.monotonic()
             self.next_time = max(self.next_time, time.monotonic() + seconds)
 
+    def start_over(self, seconds):
+        """A fresh, slower round after a break."""
+        with self.lock:
+            self.seconds, self.refusals = seconds, 0
+
     @property
     def given_up(self):
         return self.refusals >= self.patience
 
 
-PACES = {"myworkdayjobs.com": _Pace(1.0, patience=6)}
+PACES = {"myworkdayjobs.com": _Pace(1.5, patience=6)}
+BUSY = "asked us to slow down, so it will be tried again at the next check"
 
 
 class FetchError(RuntimeError):
@@ -95,7 +101,7 @@ def fetch_json(url, *, body=None, params=None, basic_auth=None, timeout=40, atte
     for attempt in range(attempts):
         if pace:
             if pace.given_up:
-                raise FetchError(f"{host}: asked us to slow down, so it was left for the next check")
+                raise FetchError(f"{host}: {BUSY}")
             started = pace.wait()
         try:
             request = urllib.request.Request(url, data=data, headers=headers)
@@ -105,7 +111,7 @@ def fetch_json(url, *, body=None, params=None, basic_auth=None, timeout=40, atte
                 pace.refusals = 0
             return reply
         except urllib.error.HTTPError as error:
-            reason = f"HTTP {error.code}"
+            reason = BUSY if error.code == 429 else f"HTTP {error.code}"
             if error.code not in RETRY_CODES:
                 break
             if pace and error.code == 429:

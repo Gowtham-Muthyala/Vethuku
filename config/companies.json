@@ -164,5 +164,8 @@
   {"name": "Starling Bank", "system": "workable", "id": "starling-bank"},
   {"name": "SmartNews", "system": "workable", "id": "smartnews"},
   {"name": "Hugging Face", "system": "workable", "id": "huggingface"},
-  {"name": "Stratos", "system": "ashby", "id": "stratos"}
+  {"name": "Stratos", "system": "ashby", "id": "stratos"},
+  {"name": "G-Research", "system": "workday", "host": "gresearch.wd103.myworkdayjobs.com", "site": "G-Research"},
+  {"name": "Nomura", "system": "successfactors", "id": "nomura", "pages": [
+    "https://careers.nomura.com/Nomura/go/Career-Opportunities-Europe/9051100/", "https://careers.nomura.com/Nomura/go/Career-Opportunities-Asia-Pacific/9051000/"]}
 ]

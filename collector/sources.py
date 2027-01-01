@@ -13,7 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from .dates import add_real_dates
-from .net import FetchError, fetch_json
+from .net import FetchError, fetch_bytes, fetch_json
+from .pages import job_body, job_rows
 from .places import countries_in, is_vague
 from .scoring import title_matches
 
@@ -124,8 +125,12 @@ def workday(company, options):
                 found[path] = row
         offset += 20
 
+    opened = options.get("opened")  # adverts this Mac already has, so each one is downloaded once and not at every check
+
     def load(path):
-        info = fetch_json(base + path)["jobPostingInfo"]
+        info = (opened.get(base + path) if opened else None) or fetch_json(base + path)["jobPostingInfo"]
+        if opened is not None:
+            opened.keep(base + path, info)
         if not recent(parse_date(info.get("startDate")), options):
             return None
         places = [info.get("location") or ""] + (info.get("additionalLocations") or [])
@@ -224,6 +229,35 @@ def workable(company, options):
                    "url": job["url"], "apply": job["url"], "workplace": "Remote" if job.get("telecommuting") else ""}
 
 
+# ---- 5f-3. SuccessFactors career pages (Nomura) ------------------------------
+def successfactors(company, options):
+    """These sites have no feed, so this reads the public list pages and then each advert's own page."""
+    found = {}
+    for address in company["pages"]:
+        for start in range(0, 500, 25):
+            page = fetch_bytes(f"{address.rstrip('/')}/{f'{start}/' if start else ''}").decode("utf-8", "replace")
+            rows = {urllib.parse.urljoin(address, link): (title, place) for link, title, place in job_rows(page)}
+            if not rows and not start:
+                raise FetchError("its job list could not be read, so the page may have changed")
+            fresh = {url: row for url, row in rows.items() if url not in found}
+            found.update(fresh)
+            if not fresh or len(rows) < 25:
+                break
+    wanted = {url: row for url, row in found.items() if title_matches(row[0]) and countries_in(row[1])}
+
+    def load(url):
+        title, place = wanted[url]
+        body, posted = job_body(fetch_bytes(url).decode("utf-8", "replace"))
+        if not body:
+            raise FetchError("the advert could not be read")
+        posted = parse_date(posted)
+        if not recent(posted, options):
+            return None
+        return {"ref": url.rstrip("/").rsplit("/", 1)[-1], "title": title, "places": [place], "posted": posted, "html": body, "url": url, "apply": url}
+
+    yield from details(wanted, load, workers=2)
+
+
 # ---- 5g. Arbeitnow (open feed, mostly Germany) ------------------------------
 def arbeitnow(company, options):
     found = []
@@ -292,7 +326,7 @@ def adzuna(company, options):
 
 
 READERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "workday": workday, "oracle": oracle,
-           "smartrecruiters": smartrecruiters, "workable": workable, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
+           "smartrecruiters": smartrecruiters, "workable": workable, "successfactors": successfactors, "arbeitnow": arbeitnow, "reed": reed, "adzuna": adzuna}
 NEEDS_KEYS = {"reed": ["REED_API_KEY"], "adzuna": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"]}
 
 

@@ -1,30 +1,27 @@
 [
   {
     "name": "Goldman Sachs",
-    "url": "https://higher.gs.com/results"
+    "url": "https://higher.gs.com/results",
+    "why": "Its job site asks automated readers to stay out."
   },
   {
     "name": "HSBC",
-    "url": "https://www.hsbc.com/careers"
+    "url": "https://www.hsbc.com/careers",
+    "why": "Its job site asks automated readers to stay out."
   },
   {
     "name": "UBS",
-    "url": "https://www.ubs.com/global/en/careers.html"
+    "url": "https://www.ubs.com/global/en/careers.html",
+    "why": "Jobs only appear through an interactive search, with no feed to read."
   },
   {
     "name": "Revolut",
-    "url": "https://www.revolut.com/careers/"
-  },
-  {
-    "name": "Nomura",
-    "url": "https://careers.nomura.com/"
+    "url": "https://www.revolut.com/careers/",
+    "why": "Its public page shows only some of its jobs, and the rest load as you click."
   },
   {
     "name": "NatWest Group",
-    "url": "https://jobs.natwestgroup.com/"
-  },
-  {
-    "name": "G-Research",
-    "url": "https://www.gresearch.com/vacancies/"
+    "url": "https://jobs.natwestgroup.com/",
+    "why": "A security check stops automated readers."
   }
 ]

@@ -123,6 +123,20 @@ class Readers(unittest.TestCase):
             "secondaryLocations": [], "publishedAt": day(0), "isListed": True, "descriptionHtml": JD, "jobUrl": "https://a.co/q", "applyUrl": "https://a.co/q/application", "workplaceType": "Hybrid"}]})])
         self.assertEqual(ashby[0]["countries"], ["NL"])
 
+    def test_successfactors(self):
+        row = lambda n, title, place: f'''<tr class="data-row"><td><span class="jobTitle"><a href="/Nomura/job/London-{n}/{n}/" class="jobTitle-link">{title}</a></span>
+            <div class="jobdetail-phone"><a href="/Nomura/job/London-{n}/{n}/">{title}</a><span class="jobLocation visible-phone">{place}</span></div></td><td><span class="jobLocation"> {place} </span></td></tr>'''
+        pages = {"list": "<table>" + row(11, "Quant Developer &amp; AI", "London, GB, EC4R 3AB") + row(12, "Python Developer", "Mumbai, IN") + row(13, "Python Developer", "Tokyo, JP") + "</table>",
+                 "advert": f'<h1>x</h1><meta itemprop="datePosted" content="2026-12-20"><span itemprop="description"><div>{JD}<br><img src=x><ul><li>SQL &amp; pandas</li></ul></div></span><p>Footer</p>'}
+        with mock.patch.object(sources, "fetch_bytes", lambda url: pages["advert" if "/job/" in url else "list"].encode()):
+            jobs = self.read({"name": "N", "system": "successfactors", "id": "n", "pages": ["https://careers.n.com/Nomura/go/E/1/"]}, [])
+        self.assertEqual([(j["ref"], j["title"], j["countries"], j["url"]) for j in jobs], [("11", "Quant Developer & AI", ["GB"], "https://careers.n.com/Nomura/job/London-11/11/"), ("13", "Python Developer", ["JP"], "https://careers.n.com/Nomura/job/London-13/13/")])
+        self.assertIn("<li>SQL &amp; pandas</li>", jobs[0]["jd"])
+        self.assertNotIn("Footer", jobs[0]["jd"])
+        self.assertTrue(jobs[0]["posted"].startswith("2026-12-20"))
+        with mock.patch.object(sources, "fetch_bytes", lambda url: b"<html>Loading</html>"), self.assertRaises(FetchError):
+            list(sources.READERS["successfactors"]({"name": "N", "pages": ["https://careers.n.com/x/"]}, OPTIONS))
+
     def test_workday(self):
         rows = [{"title": "Python Developer", "externalPath": "/job/Glasgow-Campus/P_1", "locationsText": "Glasgow Campus", "postedOn": "Posted Yesterday"},
                 {"title": "Python Developer", "externalPath": "/job/Pune/P_2", "locationsText": "Pune", "postedOn": "Posted Today"},
@@ -186,6 +200,29 @@ class Pacing(unittest.TestCase):
                 with self.assertRaises(FetchError):
                     net.fetch_json(f"https://{employer}.wd1.myworkdayjobs.com/jobs")
             self.assertEqual(calls.call_count, 2)
+
+    def test_busy_sites_get_another_try_and_adverts_are_downloaded_once(self):
+        listing = {"total": 1, "jobPostings": [{"title": "Python Developer", "externalPath": "/job/London/R1", "locationsText": "London", "postedOn": "Posted Today"}]}
+        info = {"jobPostingInfo": {"title": "Python Developer", "location": "London", "startDate": "2026-12-30", "jobReqId": "R1", "jobDescription": JD, "externalUrl": "https://b.wd3.myworkdayjobs.com/S/R1"}}
+        asked = []
+        def reply(url, **_):
+            asked.append(url)
+            if "busy" in url and sum("busy" in one for one in asked) < 2:
+                raise FetchError(f"busy: {net.BUSY}")
+            return info if url.endswith("/R1") else listing
+        companies = [{"name": name, "system": "workday", "host": f"{name}.wd3.myworkdayjobs.com", "site": "S"} for name in ("calm", "busy")]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(sources, "fetch_json", reply), mock.patch("builtins.print"), mock.patch.object(pipeline.time, "sleep") as sleep, \
+                mock.patch.dict(net.PACES, {"myworkdayjobs.com": net._Pace(0)}):
+            check = lambda when: pipeline.check_workday(companies, SETTINGS, {}, when, pipeline.Opened(Path(folder) / "cache/w.json", when))
+            first = check(NOW)
+            self.assertEqual([(len(jobs), status["ok"]) for jobs, status in first], [(1, True), (1, True)])
+            self.assertEqual(sleep.call_count, 1)
+            opened = lambda: sum(url.endswith("/R1") for url in asked)
+            self.assertEqual(opened(), 2)
+            again = check(NOW + timedelta(days=1))
+            self.assertEqual((opened(), again[0][0][0]["jd"]), (2, first[0][0][0]["jd"]))
+            check(NOW + timedelta(days=9))
+            self.assertEqual(opened(), 4)  # read again after a week, in case the advert was edited
 
 
 class Certificates(unittest.TestCase):

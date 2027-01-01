@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -16,8 +17,9 @@ from .alerts import AlertError, send, switch_to, welcome, worth_sending, write_e
 from .clean import clean_html, to_text
 from .lock import LockError, credentials, seal, unseal
 from .logos import advert_domains, collect_logos
-from .net import FetchError, fetch_bytes
+from .net import BUSY, PACES, FetchError, fetch_bytes
 from .places import countries_in
+from .opened import Opened
 from .scoring import assess, rules
 from .sources import NEEDS_KEYS, READERS, make_options, parse_date
 
@@ -156,6 +158,28 @@ def check_all(companies, settings, seen, now):
         return list(pool.map(lambda c: run_source(c, options[c["system"] in OPEN_FEEDS], seen, now), companies))
 
 
+BREAKS = (180, 420)  # seconds to wait before asking the sites that were busy again
+
+
+def check_workday(companies, settings, seen, now, opened):
+    """Workday allows a limited number of requests at a time. Sites that were busy get another, slower try after a break."""
+    options = {**make_options(settings, now), "opened": opened}
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda c: run_source(c, options, seen, now), companies))
+    opened.save()
+    for pause in BREAKS:
+        busy = [n for n, (_, status) in enumerate(results) if BUSY in status.get("problem", "")]
+        if not busy:
+            break
+        print(f"{len(busy)} sites were busy. Trying them again in {pause // 60} minutes.", flush=True)
+        time.sleep(pause)
+        PACES["myworkdayjobs.com"].start_over(3)
+        for n in busy:
+            results[n] = run_source(companies[n], options, seen, now)
+        opened.save()
+    return results
+
+
 def still_wanted(job, settings, now):
     days = settings["job_board_age_days" if job.get("listed", job["source"] in OPEN_FEEDS) else "company_age_days"]
     return parse_date(freshness(job)) >= now - timedelta(days=days)
@@ -275,7 +299,7 @@ def main(now=None, arguments=()):
             previous = unseal(extra.read_bytes(), email, code)
         except (OSError, LockError):
             previous = {}
-        results = keep_earlier(check_all(workday, settings, seen, now), previous)
+        results = keep_earlier(check_workday(workday, settings, seen, now, Opened(ROOT / ".cache/workday.json", now)), previous)
         if not any(status["ok"] for _, status in results):
             print("No Workday site answered, so nothing was changed.")
             return 1
